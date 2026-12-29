@@ -9,7 +9,7 @@ The command is also installed as `hya`. The package name is `hydra-cli`; the pac
 - [Overview](https://hydra.sensifai.com/): what Hydra is and does
 - [Install](https://hydra.sensifai.com/install.html): scripts, Homebrew, Linux packages, source, uninstalling
 - [Features](https://hydra.sensifai.com/features.html): what is supported, how the engine divides a file, and what is not supported
-- [CLI guide](https://hydra.sensifai.com/cli.html): everyday use, parallel downloads, mirrors, resuming, checksums, moving from curl or wget
+- [CLI guide](https://hydra.sensifai.com/cli.html): everyday use, parallel downloads, mirrors, resuming, checksums, moving from wget
 - [Manual](https://hydra.sensifai.com/manual.html): every option, exit status, file and environment variable
 
 ## libhydra

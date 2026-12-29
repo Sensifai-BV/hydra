@@ -1,8 +1,6 @@
-//! Every option curl documents, with its arity and what this client does about it.
+//! Every option, with its arity and what this client does about it.
 //!
-//! Names, short letters, argument placeholders and descriptions follow curl
-//! (Copyright (C) Daniel Stenberg and contributors, curl licence; see
-//! THIRD-PARTY-NOTICES.md).
+//! THIRD-PARTY-NOTICES.md credits the source of the option texts.
 
 /// How an option's value is read, and whether it has one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,7 +70,7 @@ use Class::*;
 use Kind::*;
 
 #[rustfmt::skip]
-pub const CURL: &[Opt] = &[
+pub const REQUEST: &[Opt] = &[
     opt("abstract-unix-socket", NONE, Text, Refused, "<path>", "Connect via abstract Unix domain socket"),
     opt("alt-svc", NONE, Text, Refused, "<filename>", "Enable alt-svc with this cache file"),
     opt("anyauth", NONE, Once, Live, "", "Pick any authentication method"),
@@ -106,7 +104,7 @@ pub const CURL: &[Opt] = &[
     opt("data-urlencode", NONE, Text, Live, "<data>", "HTTP POST data URL encoded"),
     opt("delegation", NONE, Text, Inert, "<LEVEL>", "GSS-API delegation permission"),
     opt("digest", NONE, Flag, Live, "", "HTTP Digest Authentication"),
-    opt("disable", 'q', Flag, Live, "", "Disable .curlrc"),
+    opt("disable", 'q', Flag, Live, "", "Disable .hydrarc"),
     opt("disable-eprt", NONE, Flag, Inert, "", "Inhibit using EPRT or LPRT"),
     opt("disable-epsv", NONE, Flag, Inert, "", "Inhibit using EPSV"),
     opt("disallow-username-in-url", NONE, Flag, Live, "", "Disallow username in URL"),
@@ -172,7 +170,6 @@ pub const CURL: &[Opt] = &[
     opt("key", NONE, Text, Live, "<key>", "Private key filename"),
     opt("key-type", NONE, Text, Live, "<type>", "Private key file type (DER/PEM/ENG)"),
     opt("krb", NONE, Text, Refused, "<level>", "Enable Kerberos with security <level>"),
-    opt("libcurl", NONE, Text, Refused, "<file>", "Generate libcurl code for this command line"),
     opt("limit-rate", NONE, Size, Live, "<speed>", "Limit transfer speed to RATE"),
     opt("list-only", 'l', Flag, Ftp, "", "List only mode"),
     opt("local-port", NONE, Text, Live, "<range>", "Use a local port number within RANGE"),
@@ -333,8 +330,8 @@ pub const CURL: &[Opt] = &[
     opt("xattr", NONE, Flag, Refused, "", "Store metadata in extended file attributes"),
 ];
 
-/// Options of this client that curl does not have. Long names only, so none
-/// can collide with a curl short letter.
+/// Options of the parallel engine. Long names only, so none can collide with
+/// a short letter of [`REQUEST`].
 #[rustfmt::skip]
 pub const HYDRA: &[Opt] = &[
     opt("connections", NONE, Int, Live, "<num>", "Connections to use for a parallel download"),
@@ -361,11 +358,11 @@ pub const HYDRA: &[Opt] = &[
     opt("metalink-version", NONE, Text, Live, "<version>", "Pick metalink files with this version"),
     opt("metalink-preferred-protocol", NONE, Text, Live, "<proto>", "Prefer metalink mirrors using this protocol"),
     opt("no-follow-metalink", NONE, Once, Live, "", "Do not follow a metalink answer"),
-    opt("compat", NONE, Text, Live, "<dialect>", "Read the command line as curl or wget"),
+    opt("compat", NONE, Text, Live, "<dialect>", "Read the command line as wget does"),
 ];
 
 pub fn all() -> impl Iterator<Item = &'static Opt> {
-    CURL.iter().chain(HYDRA)
+    REQUEST.iter().chain(HYDRA)
 }
 
 pub fn by_name(name: &str) -> Option<&'static Opt> {
@@ -373,5 +370,5 @@ pub fn by_name(name: &str) -> Option<&'static Opt> {
 }
 
 pub fn by_short(c: char) -> Option<&'static Opt> {
-    CURL.iter().find(|o| o.short == Some(c))
+    REQUEST.iter().find(|o| o.short == Some(c))
 }

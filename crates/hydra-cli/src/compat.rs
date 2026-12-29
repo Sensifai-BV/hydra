@@ -1,41 +1,14 @@
-//! wget command-line compatibility, and choosing between it and curl's.
+//! wget command-line compatibility.
 //!
-//! # Why wget needs a layer
+//! wget gives most short letters another meaning than hydra does: `-O FILE`
+//! names the output there and takes no value here, `-c` continues there and
+//! writes cookies here. One namespace cannot serve both, so wget's meaning
+//! applies only where it was asked for, in order of precedence:
 //!
-//! wget and curl assign *incompatible* meanings to the same short flags. Of 19
-//! commonly-used short options, 15 conflict:
-//!
-//! | flag | wget | curl |
-//! |---|---|---|
-//! | `-O` | output document to FILE | remote-name (no argument) |
-//! | `-o` | log file | output file |
-//! | `-c` | continue | cookie-jar |
-//! | `-q` | quiet | disable `.curlrc` |
-//! | `-H` | span-hosts | custom header |
-//! | `-U` | user-agent | proxy-user |
-//! | `-t` | tries | telnet-option |
-//! | `-T` | timeout | upload-file |
-//! | `-r` | recursive | byte range |
-//! | `-A` | accept list | user-agent |
-//! | `-L` | relative-only | follow redirects |
-//! | `-i` | input file | include headers |
-//! | `-N` | timestamping | no-buffer |
-//! | `-P` | directory-prefix | ftp-port |
-//! | `-x` | force-directories | proxy |
-//!
-//! `-O out.bin` therefore cannot mean one thing. A single namespace claiming to
-//! be "wget and curl compatible" would silently do the wrong thing for half its
-//! users, which is worse than not claiming compatibility at all.
-//!
-//! # The solution: personalities
-//!
-//! The active dialect is chosen by, in order of precedence:
-//!
-//! 1. `--compat=wget|curl|native` on the command line;
+//! 1. `--compat=wget|native` on the command line;
 //! 2. the name the binary was invoked as: symlink or copy `hydra` to `wget`
 //!    (or `hydra-wget`) and it adopts that dialect;
-//! 3. otherwise curl's own command line, which is hydra's native one and is
-//!    implemented in [`crate::curl`].
+//! 3. otherwise hydra's own command line, implemented in [`crate::transfer`].
 //!
 //! This module rewrites wget's `argv` into the engine's long options, so the
 //! engine has one parser and one set of semantics.
@@ -56,7 +29,6 @@ pub enum Personality {
     #[default]
     Native,
     Wget,
-    Curl,
 }
 
 impl Personality {
@@ -64,7 +36,6 @@ impl Personality {
         match self {
             Personality::Native => "native",
             Personality::Wget => "wget",
-            Personality::Curl => "curl",
         }
     }
 }
@@ -93,11 +64,9 @@ fn detect_from_name(argv0: &str) -> Personality {
         .file_stem()
         .map(|s| s.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default();
-    // Accept `wget`, `hydra-wget`, `wget.exe`, and the same for curl.
+    // Accept `wget`, `hydra-wget`, `wget.exe`.
     if stem == "wget" || stem.ends_with("-wget") || stem.ends_with("_wget") {
         Personality::Wget
-    } else if stem == "curl" || stem.ends_with("-curl") || stem.ends_with("_curl") {
-        Personality::Curl
     } else {
         Personality::Native
     }
@@ -106,10 +75,10 @@ fn detect_from_name(argv0: &str) -> Personality {
 fn parse_name(v: &str) -> Result<Personality, String> {
     match v.to_ascii_lowercase().as_str() {
         "wget" => Ok(Personality::Wget),
-        "curl" => Ok(Personality::Curl),
-        "native" | "hydra" => Ok(Personality::Native),
+        // `curl` was a dialect of its own until 2.0; scripts still pass it.
+        "native" | "hydra" | "curl" => Ok(Personality::Native),
         other => Err(format!(
-            "--compat {other:?}: not a dialect (want native, wget or curl)"
+            "--compat {other:?}: not a dialect (want native or wget)"
         )),
     }
 }
@@ -252,7 +221,7 @@ pub fn canonicalize(args: &[String]) -> Result<(Vec<String>, Vec<String>), Strin
 
 /// Append canonical tokens, dropping a boolean flag already emitted.
 ///
-/// wget and curl both accept a repeated flag — `curl -s -s`, `wget -q -q` — and
+/// wget accepts a repeated flag — `wget -q -q` — and
 /// so does anything that wraps them by prepending its own flags to a command the
 /// user already wrote. clap rejects a repeated `SetTrue` argument outright
 /// ("the argument '--quiet' cannot be used multiple times", exit 2), so without
@@ -361,7 +330,7 @@ fn map_long(name: &str, take: &mut dyn FnMut(bool) -> Option<String>) -> Map {
         }
         "start-pos" => kv!("start-pos", "start-pos"),
         "proxy" => kv!("proxy", "proxy"),
-        // curl's `--noproxy HOSTS` takes a list; only "*" maps onto a flag that
+        // `--noproxy HOSTS` takes a list; only "*" maps onto a flag that
         // disables proxying altogether.
         "noproxy" => {
             let v = val!("noproxy");
@@ -447,13 +416,10 @@ fn map_long(name: &str, take: &mut dyn FnMut(bool) -> Option<String>) -> Map {
         "post-data" | "post-file" | "body-data" | "body-file" | "data" | "data-ascii"
         | "data-binary" | "data-raw" | "data-urlencode" | "form" | "form-string"
         | "upload-file" | "get" => Map::Reject(format!(
-            "--{name}: hydra is a downloader; it only issues GET and HEAD. \
-             Use curl for request bodies and other methods."
+            "--{name}: not available with --compat wget. \
+             Use hydra's own options for request bodies and other methods."
         )),
-        // Cookies: the six flags are native, and both dialects spell them the
-        // same way. curl's `--cookie-jar` is write-only where hydra's also
-        // reads; that is a widening, so a script written against curl still
-        // gets the file it asked for.
+        // Cookies: the six flags are the engine's own.
         "cookie" => kv!("cookie", "cookie"),
         "cookie-jar" => kv!("cookie-jar", "cookie-jar"),
         "load-cookies" => kv!("load-cookies", "load-cookies"),
@@ -576,14 +542,12 @@ mod tests {
             ("/usr/bin/wget", Personality::Wget),
             ("hydra-wget", Personality::Wget),
             ("wget.exe", Personality::Wget),
-            ("/opt/bin/curl", Personality::Curl),
-            ("hydra-curl.exe", Personality::Curl),
         ] {
             assert_eq!(detect(name, &[]), Ok(want), "{name}");
         }
         assert_eq!(
             detect("wget", &s(&["--compat=curl"])),
-            Ok(Personality::Curl)
+            Ok(Personality::Native)
         );
         assert_eq!(
             detect("hydra", &s(&["--compat", "wget"])),
@@ -644,7 +608,7 @@ mod tests {
         for (args, why) in [
             (&["-r", "u"][..], "crawl"),
             (&["-np", "u"], "crawl"),
-            (&["--post-data", "a=b", "u"], "GET"),
+            (&["--post-data", "a=b", "u"], "own options"),
             (&["--method=PUT", "u"], "GET"),
             (&["--compression=gzip", "u"], "encoding"),
             (&["--warc-file=x", "u"], "WARC"),

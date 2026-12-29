@@ -160,7 +160,7 @@ See [all features](features.html).
 
 Give Hydra a link and it does the rest: it opens several connections, keeps every one of them busy, and writes each part straight to its place. Add mirrors and it downloads from all of them.
 
-Already have scripts? Hydra understands curl's options and has a wget mode, so they keep working.
+The options are the ones you already know, such as `-L`, `-O` and `-H`, and there is a wget mode for existing scripts.
 
 The [CLI guide](cli.html) explains every option with an example.
 

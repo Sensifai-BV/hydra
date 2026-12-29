@@ -17,7 +17,7 @@
 Name:           hydra-cli
 Version:        %{_version}
 Release:        1%{?dist}
-Summary:        Transfer files with curl's options, large ones over many connections
+Summary:        Transfer files over many connections and mirrors at once
 
 License:        GPL-3.0-or-later
 URL:            https://github.com/Sensifai-BV/hydra
@@ -32,7 +32,7 @@ BuildRequires:  rust >= 1.75
 BuildRequires:  gcc
 
 %description
-hydra takes curl's command line and sends curl's requests. A large file is
+hydra downloads and uploads over HTTP, HTTPS and FTP. A large file is
 fetched over several connections, and from several mirrors at once when more
 than one URL is given; work left on a slow connection moves to a fast one.
 

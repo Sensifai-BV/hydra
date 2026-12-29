@@ -85,7 +85,7 @@ body:
     attributes:
       label: Additional context
       description: |
-        Links to RFCs or protocol specs, prior art in other tools (curl, aria2,
+        Links to RFCs or protocol specs, prior art in other tools (wget, aria2,
         wget2, …) — anything that helps.
 
   - type: checkboxes

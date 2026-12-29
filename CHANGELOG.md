@@ -13,8 +13,8 @@ Hydra is now a command-line client and an embeddable engine. The desktop app, th
 
 - **New Range Scheduler (`hydra-core`, `hydra-net`)**:
   - Added a scheduler that decides again where a range ends while it is being downloaded, so a connection that becomes free takes over work from a slower one instead of waiting for it. Set `HYDRA_RULES=released` to go back to the rules of 1.2.0.
-- **curl's Command Line (`hydra-cli`)**:
-  - Added curl's options, short letters, URL patterns, config files, `--write-out` variables and exit codes to `hydra`, so scripts written for curl keep working. An option that Hydra cannot honour ends the command with a message and is never ignored.
+- **New Command Line (`hydra-cli`)**:
+  - Added request options for every HTTP method, forms, uploads, logins and cookies, with the familiar short letters, URL patterns, `--write-out` variables, detailed exit codes and a `~/.hydrarc` file for your defaults. An option that Hydra cannot honour ends the command with a message and is never ignored.
   - Added parallel downloads for files of 1 MiB and larger that are saved to disk, without any extra option.
   - Added `--compat wget` for wget's options.
 - **Manual and Full Option Reference (`hydra-cli`, docs)**:
@@ -24,9 +24,10 @@ Hydra is now a command-line client and an embeddable engine. The desktop app, th
 
 ### Changed
 
-- **Output Follows curl (`hydra-cli`)**:
+- **Output and Short Options (`hydra-cli`)**:
   - Changed the default destination: without `-O` or `-o` the response goes to standard output. Use `hydra -LO URL` to save a file under its own name.
-  - Changed short options to curl's meaning, and moved progress and messages to standard error. The number of connections is now `--connections N` instead of `-x N`.
+  - Changed the meaning of several short options: `-o FILE` names the output, `-O` keeps the name from the URL, `-c` writes a cookie file and `-C -` continues a download. Also moved progress and messages to standard error. The number of connections is now `--connections N` instead of `-x N`.
+  - Changed `hydra compat-link` to create only the `wget` link by default.
 - **Packages Contain the CLI Only (`packaging`)**:
   - Changed the package name to `hydra-cli` for the Debian, RPM, Arch and Homebrew packages.
 - **Repository Address (docs)**:

@@ -1,4 +1,4 @@
-//! URLs as curl reads them, and the `{a,b}` / `[1-9]` patterns it expands.
+//! URLs as typed on a command line, and the `{a,b}` / `[1-9]` patterns it expands.
 
 use hya_net::url::percent_decode;
 

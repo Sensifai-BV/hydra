@@ -36,7 +36,6 @@ mod compat;
 mod compat_link;
 mod completions;
 mod cookies;
-mod curl;
 mod download;
 mod metalink;
 mod preview;
@@ -44,6 +43,7 @@ mod progress;
 mod prompt;
 mod queue;
 mod realnet;
+mod transfer;
 mod tui;
 mod url;
 mod xval;
@@ -343,7 +343,7 @@ fn plain_download_conflict(args: &cli::Cli) -> Option<&'static str> {
 /// against two on a 2-core host, interleaved, 1 GB at four connections: involuntary
 /// context switches 40-57 against 287-352 over HTTP and 260-434 against 896-1149 over
 /// TLS, CPU 1.8-2.1 s against 2.7-3.4 s, wall clock unchanged. A downloader is one
-/// I/O loop — that is how `curl`, `wget` and `aria2c` are built — and a second thread
+/// I/O loop — that is how `wget` and `aria2c` are built — and a second thread
 /// only gives the tasks somewhere to bounce to. `HYDRA_WORKERS=n` overrides it.
 fn main() -> std::process::ExitCode {
     let workers = std::env::var("HYDRA_WORKERS")
@@ -401,14 +401,9 @@ async fn async_main() -> std::process::ExitCode {
             }
         }
     } else {
-        let name = if dialect == compat::Personality::Curl {
-            "curl"
-        } else {
-            "hydra"
-        };
-        match curl::run(name, &rest, &cancel, &engine_running).await {
-            curl::Next::Engine(argv) => (argv, Vec::new()),
-            curl::Next::Exit(code) => {
+        match transfer::run("hydra", &rest, &cancel, &engine_running).await {
+            transfer::Next::Engine(argv) => (argv, Vec::new()),
+            transfer::Next::Exit(code) => {
                 return exit_after(std::process::ExitCode::from(code as u8), &cancel)
             }
         }

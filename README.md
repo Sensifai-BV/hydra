@@ -43,7 +43,7 @@
 
 ## Overview
 
-**Hydra** is an open-source command-line client and an embeddable engine for network transfers: a high-performance alternative to `aria2`, `axel`, `wget` and `curl`. A large download is fetched over several connections, and from several mirrors at once when you name them. The command also understands `curl`'s options and exit codes, so existing scripts keep working.
+**Hydra** is an open-source command-line client and an embeddable engine for network transfers: a high-performance alternative to `aria2`, `axel`, `wget` and `curl`. A large download is fetched over several connections, and from several mirrors at once when you name them. The command uses the familiar short options, such as `-L`, `-O` and `-H`, so there is little new to learn.
 
 Two findings about multi-source downloads shape how it does that:
 
@@ -69,7 +69,7 @@ Two findings about multi-source downloads shape how it does that:
 ### CLI
 
 - **`hydra` or `hya`** — the same CLI under a short second name, on every platform
-- **`curl`'s Command Line** — the same options, letters, output and exit codes, `~/.curlrc` included
+- **Familiar Options** — the usual letters and names, stable exit codes, and defaults in `~/.hydrarc`
 - **`wget` Mode** — `hydra --compat wget …`, or a link named `wget`
 - **Interactive TUI** — manage, pause, resume, and monitor queued downloads
 - **Smart File Sorting** — content-based type detection and auto-sort
@@ -210,7 +210,7 @@ The scripts remove `hydra`, `hya` and the man pages, and on Windows the `PATH` e
 
 ## Usage
 
-If you know `curl`, you know `hydra`:
+The everyday commands:
 
 ```bash
 hydra -LO https://example.com/archive.tar.gz                  # save under its own name

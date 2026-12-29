@@ -216,7 +216,7 @@ fn escape(s: &str, backslash: bool) -> String {
     }
 }
 
-/// The types curl guesses for a file part; anything else is opaque.
+/// The types guessed for a file part; anything else is opaque.
 fn content_type(name: &str) -> &'static str {
     let ext = name
         .rsplit_once('.')

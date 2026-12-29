@@ -167,7 +167,7 @@ fn json(info: &Info) -> String {
         }
     }
     map.insert(
-        "curl_version".into(),
+        "hydra_version".into(),
         concat!("hydra/", env!("CARGO_PKG_VERSION")).into(),
     );
     serde_json::Value::Object(map).to_string()

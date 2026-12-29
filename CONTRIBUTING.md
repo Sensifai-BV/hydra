@@ -23,7 +23,7 @@ HYDRA is a Cargo workspace with four crates:
 | `crates/hydra-core` | [`hya-core`](https://crates.io/crates/hya-core) | I/O-free download scheduler: range partitioning, range stealing, collapse/stall detection |
 | `crates/hydra-net` | `hya-net` | Transport layer: HTTP/1.1, HTTPS (`rustls`), FTP, HTTP CONNECT, SOCKS proxies |
 | `crates/hydra-ffi` | `libhydra` | Stable C ABI over the engine, for embedding in other languages and on mobile |
-| `crates/hydra-cli` | `hydra` binary | The CLI: `curl`'s command line, the `wget` dialect, and the interactive TUI |
+| `crates/hydra-cli` | `hydra` binary | The CLI: the command line, the `wget` dialect, and the interactive TUI |
 
 Packaging metadata lives in `packaging/`, packaging and release tooling in `scripts/` and the `Makefile`, and the C ABI and man pages in `docs/`.
 

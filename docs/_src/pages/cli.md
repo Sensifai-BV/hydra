@@ -1,6 +1,6 @@
 ---
 title: CLI guide
-description: How to use the hydra command: saving files, parallel downloads, mirrors, resuming, checksums, scripting, and moving from curl or wget.
+description: How to use the hydra command: saving files, parallel downloads, mirrors, resuming, checksums, scripting, and moving from wget.
 ---
 # CLI guide
 
@@ -102,8 +102,6 @@ To find and repair damage in part of a large file, see [integrity](manual.html#I
 
 ## Send data and headers
 
-These work exactly as in curl:
-
 ```bash
 hydra --json '{"name":"x"}' https://example.com/api
 ```
@@ -140,7 +138,7 @@ HTTP, SOCKS4, SOCKS4a and SOCKS5 proxies work. For `ftp://` use a SOCKS proxy: w
 
 ## Use it in scripts
 
-`-w` prints details after a transfer, with curl's variables:
+`-w` prints details after a transfer, with variables in `%{…}`:
 
 ```bash
 hydra -sS -o /dev/null -w '%{http_code} %{time_total}\n' https://example.com/
@@ -163,7 +161,7 @@ hydra -s --report -LO https://example.com/big.iso
 | 60 | The certificate could not be verified |
 | 130 | Interrupted |
 
-These are curl's codes. The [manual](manual.html#EXIT_STATUS) has more of them.
+The [manual](manual.html#EXIT_STATUS) has more of them.
 
 ## The queue
 
@@ -173,9 +171,9 @@ These are curl's codes. The [manual](manual.html#EXIT_STATUS) has more of them.
 hydra interactive
 ```
 
-## Coming from curl
+## Good to know
 
-Replace curl with `hydra`. Names, letters, output and exit codes are the same, and `~/.curlrc` is read. The differences worth knowing:
+Put the options you always want in `~/.hydrarc`, one on each line. Some limits:
 
 - HTTP requests use HTTP/1.1. `--http2` and `--http3` are accepted, and the transfer uses HTTP/1.1.
 - An option that Hydra cannot honour, such as `--ntlm`, stops with exit status 2 or 4 and a message. It is never ignored. These options are marked in `hydra --help all`.
@@ -189,7 +187,7 @@ Start the command with `--compat wget`, and it is read the way wget reads it:
 hydra --compat wget -c https://example.com/big.iso
 ```
 
-`hydra compat-link` creates wget and curl links to Hydra, so existing scripts use it. Options that need a crawler, such as `-r` and `--mirror`, are refused with a message.
+`hydra compat-link` creates a `wget` link to Hydra, so existing scripts use it. Options that need a crawler, such as `-r` and `--mirror`, are refused with a message.
 
 ## Browser cookies and session safety
 

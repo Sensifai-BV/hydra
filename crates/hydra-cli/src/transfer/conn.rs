@@ -17,7 +17,7 @@ pub trait Io: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Io for T {}
 
 const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(300);
-/// The largest response head or proxy answer accepted, curl's own limit.
+/// The largest response head or proxy answer accepted.
 pub const MAX_HEAD: usize = 300 * 1024;
 
 pub struct Conn {
@@ -87,7 +87,7 @@ impl Route {
                 "HTTPS proxies are not supported by this hydra version",
             ));
         }
-        // curl's default proxy port is 1080 for every kind.
+        // The default proxy port is 1080 for every kind.
         let after_scheme = spec.split_once("://").map_or(spec.as_str(), |(_, r)| r);
         let host_part = after_scheme
             .rsplit_once('@')
@@ -131,7 +131,7 @@ fn env(names: &[&str]) -> Option<String> {
 }
 
 fn proxy_from_env(scheme: &str) -> Option<String> {
-    // Upper-case HTTP_PROXY is ignored, as curl ignores it: a CGI server sets it
+    // Upper-case HTTP_PROXY is ignored: a CGI server sets it
     // from a request's `Proxy:` header.
     match scheme {
         "https" => env(&["https_proxy", "HTTPS_PROXY"]),
@@ -669,8 +669,7 @@ fn tls_failure(e: &std::io::Error, to: &Loc) -> Fail {
         Some(rustls::Error::InvalidCertificate(why)) => Fail::new(
             60,
             format!(
-                "SSL certificate problem with {}: {why:?}\nMore details here: \
-                 https://curl.se/docs/sslcerts.html\n-k, --insecure turns certificate \
+                "SSL certificate problem with {}: {why:?}\n-k, --insecure turns certificate \
                  verification off",
                 to.host
             ),

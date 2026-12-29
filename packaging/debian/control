@@ -17,8 +17,8 @@ Package: hydra-cli
 Architecture: any
 Depends: ${shlibs:Depends}, ${misc:Depends}
 Conflicts: hydra, hydra-download-manager
-Description: Transfer files with curl's options, large ones over many connections
- hydra takes curl's command line and sends curl's requests. A large file is
+Description: Transfer files over many connections and mirrors at once
+ hydra downloads and uploads over HTTP, HTTPS and FTP. A large file is
  fetched over several connections, and from several mirrors at once when more
  than one URL is given; work left on a slow connection moves to a fast one.
  .

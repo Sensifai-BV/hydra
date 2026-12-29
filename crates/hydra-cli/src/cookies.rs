@@ -57,7 +57,7 @@ impl CookieSpec {
             .transpose()
             .map_err(|e| format!("--cookies-from-browser: {e}"))?;
 
-        // curl's rule for `-b`: a string with an `=` in it is cookies, anything
+        // The rule for `-b`: a string with an `=` in it is cookies, anything
         // else is the name of a file to read them from.
         let (literal, from_b) = match args.cookie.as_deref() {
             Some(v) if v.contains('=') => (Some(v.to_string()), None),

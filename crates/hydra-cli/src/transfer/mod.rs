@@ -1,6 +1,6 @@
-//! The `hydra` command line: curl's options, curl's output, curl's exit codes.
+//! The `hydra` command line: its options, its output, its exit codes.
 //!
-//! Requests go out over one connection exactly as curl would send them. When
+//! Requests go out over one connection exactly as the options describe them. When
 //! the answer turns out to be a large plain file, the download moves to the
 //! parallel engine and produces the same bytes sooner.
 
@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// Why a transfer failed, with curl's exit code for it.
+/// Why a transfer failed, with the exit code for it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Fail {
     pub code: i32,
@@ -278,7 +278,7 @@ pub enum Next {
     Engine(Vec<String>),
 }
 
-/// Run a command line written for curl.
+/// Run a command line in hydra's own grammar.
 pub async fn run(
     name: &str,
     args: &[String],
@@ -552,7 +552,7 @@ fn read_password() -> std::io::Result<String> {
     done.map(|()| typed)
 }
 
-/// Combinations curl refuses before sending anything.
+/// Combinations refused before sending anything.
 fn check(op: &Op, say: &Say) -> Result<bool, Fail> {
     let mut methods = Vec::new();
     if op.on("head") {
@@ -623,14 +623,14 @@ fn rate_gap(spec: &str) -> Result<Duration, Fail> {
 pub fn version() -> String {
     let v = env!("CARGO_PKG_VERSION");
     format!(
-        "hydra {v} ({}-{}) curl-compatible, rustls\nProtocols: file ftp http https\n\
+        "hydra {v} ({}-{}) rustls\nProtocols: file ftp http https\n\
          Features: AsynchDNS IPv6 Largefile libz parallel-ranges SSL threadsafe UnixSockets",
         std::env::consts::ARCH,
         std::env::consts::OS
     )
 }
 
-/// curl's `--help` listing: the common options, or every one.
+/// The `--help` listing: the common options, or every one.
 pub fn help(name: &str, category: &str) -> String {
     const COMMON: &[&str] = &[
         "data",
@@ -659,14 +659,14 @@ pub fn help(name: &str, category: &str) -> String {
     };
     let mut out = format!("Usage: {name} [options...] <url>\n");
     if category != "hydra" {
-        for o in table::CURL
+        for o in table::REQUEST
             .iter()
             .filter(|o| everything || COMMON.contains(&o.name))
         {
             out.push_str(&row(o));
         }
     }
-    out.push_str("\nParallel downloads (hydra only):\n");
+    out.push_str("\nParallel downloads:\n");
     let few = ["connections", "mirrors", "checksum", "report"];
     for o in table::HYDRA {
         if everything || category == "hydra" || few.contains(&o.name) {
@@ -680,7 +680,7 @@ pub fn help(name: &str, category: &str) -> String {
     if !everything {
         out.push_str(
             "\nThis is not the full help. Use \"--help all\" for every option, \
-             \"--help hydra\" for the ones curl does not have.\n",
+             \"--help hydra\" for parallel downloads.\n",
         );
     }
     out
@@ -690,7 +690,7 @@ pub fn help(name: &str, category: &str) -> String {
 pub fn command() -> clap::Command {
     let mut cmd = clap::Command::new("hydra")
         .version(env!("CARGO_PKG_VERSION"))
-        .about("Transfer URLs with curl's options, large files over several connections")
+        .about("Transfer files, large ones over several connections")
         .disable_help_flag(true)
         .disable_version_flag(true)
         .arg(

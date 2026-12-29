@@ -1,4 +1,4 @@
-//! The bridge to hydra's parallel engine: which curl options it understands,
+//! The bridge to hydra's parallel engine: which options it understands,
 //! and how one download is handed to it.
 
 use super::parse::{Op, Out};
@@ -339,7 +339,7 @@ mod tests {
     }
 
     #[test]
-    fn curl_spellings_reach_the_engine_and_its_parser_accepts_them() {
+    fn command_line_spellings_reach_the_engine_and_its_parser_accepts_them() {
         let o = op("--mirrors -sSfL -A me -H a:1 -H b:2 -x p:1 --connections 6 --retry 2 -o f http://a/f http://b/f");
         let args = whole_command(&o, &o.urls).unwrap();
         let c = cli::Cli::try_parse_from(["hydra".to_string()].into_iter().chain(args)).unwrap();
@@ -353,7 +353,7 @@ mod tests {
     }
 
     #[test]
-    fn a_named_output_is_replaced_the_way_curl_replaces_it() {
+    fn a_named_output_is_replaced() {
         let line = |l: &str| whole_command(&op(l), &[]).unwrap();
         let forces = |l: &str| line(l).contains(&"--force".to_string());
         assert!(forces("--print-checksum -o f http://a"));

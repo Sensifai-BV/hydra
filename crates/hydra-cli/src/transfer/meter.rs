@@ -185,7 +185,7 @@ impl Meter {
     }
 }
 
-/// curl's five-column byte count.
+/// A byte count in five columns.
 fn short(n: u64) -> String {
     const K: u64 = 1024;
     if n < 100_000 {

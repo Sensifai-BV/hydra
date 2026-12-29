@@ -5,7 +5,7 @@
 .TH HYDRA 1 "2026-12-29" "hydra" "User Commands"
 .
 .SH NAME
-hydra, hya \- transfer files with curl\(aqs options, large ones in parallel
+hydra, hya \- transfer files, large ones in parallel
 .
 .SH SYNOPSIS
 .B hydra
@@ -22,10 +22,7 @@ hydra, hya \- transfer files with curl\(aqs options, large ones in parallel
 .
 .SH DESCRIPTION
 .B hydra
-takes the command line of
-.BR curl (1):
-the same option names, the same letters, the same meanings, the same output
-and the same exit codes.
+transfers files from and to servers.
 Without
 .B \-o
 or
@@ -42,9 +39,7 @@ opens more connections and divides the object among them.
 The division is never final: work left on a slow connection is given to a
 fast one while both run.
 If the server refuses the extra requests, the first response is read to its
-end as
-.B curl
-would.
+end.
 .PP
 Several URLs are several files.
 With
@@ -55,10 +50,8 @@ that disagrees about size or validator is dropped, with the reason printed.
 Protocols:
 .BR http ", " https ", " ftp " and " file .
 .
-.SH CURL OPTIONS
-Options are read as
-.B curl
-reads them: a value may be attached
+.SH OPTIONS
+A value may be attached to its letter
 .RB ( \-ofile )
 or follow, letters combine
 .RB ( \-sSL ),
@@ -66,7 +59,7 @@ or follow, letters combine
 turns a switch off, the last value given wins,
 .B \-\-next
 starts a new set, and
-.I ~/.curlrc
+.I ~/.hydrarc
 is read unless
 .B \-q
 comes first.
@@ -147,7 +140,7 @@ GSS\-API delegation permission.
 HTTP Digest Authentication.
 .TP
 \fB\-q\fR, \fB\-\-disable\fR
-Disable \&.curlrc.
+Disable \&.hydrarc.
 .TP
 \fB\-\-disable\-eprt\fR
 Inhibit using EPRT or LPRT.
@@ -764,7 +757,6 @@ ignoring them would do something other than what was asked:
 \fB\-\-http3\-only\fR,
 \fB\-\-ipfs\-gateway\fR,
 \fB\-\-krb\fR,
-\fB\-\-libcurl\fR,
 \fB\-\-negotiate\fR,
 \fB\-\-ntlm\fR,
 \fB\-\-ntlm\-wb\fR,
@@ -880,7 +872,7 @@ Prefer metalink mirrors using this protocol.
 Do not follow a metalink answer.
 .TP
 \fB\-\-compat\fR \fI<dialect>\fR
-Read the command line as curl or wget.
+Read the command line as wget does.
 .
 .SH TOOLS
 .TP
@@ -923,11 +915,9 @@ See
 .BR hydra\-completions (1).
 .TP
 .B hydra compat\-link
-Install
+Install a
 .B wget
-and
-.B curl
-links to this program, and report whether typing the name reaches it.
+link to this program, and report whether typing the name reaches it.
 .B \-\-dir
 .I DIR
 chooses the folder, by default the one that holds
@@ -936,9 +926,7 @@ chooses the folder, by default the one that holds
 .I NAME
 chooses the names and can be repeated;
 .B hydra\-wget
-and
-.B hydra\-curl
-leave the real programs alone.
+leaves the real program alone.
 An existing file is only replaced with
 .BR \-\-force ,
 and
@@ -1216,9 +1204,7 @@ their number and
 whether every one succeeded.
 .
 .SH EXIT STATUS
-The codes are those of
-.BR curl (1).
-The common ones:
+The common codes:
 .TP
 .B 0
 Everything asked for was transferred, and any checksum matched.
@@ -1273,9 +1259,9 @@ Hosts, or host suffixes, reached directly;
 .B *
 is every host.
 .TP
-.BR CURL_HOME ", " XDG_CONFIG_HOME ", " HOME
+.BR HYDRA_HOME ", " XDG_CONFIG_HOME ", " HOME
 Where
-.I \&.curlrc
+.I \&.hydrarc
 is looked for.
 .TP
 .B HYDRA_RULES
@@ -1292,9 +1278,8 @@ The validator is compared before a byte is reused, because continuing after
 the object changed would splice two versions.
 Removed on success.
 .TP
-.I ~/.curlrc
-Default options, in the format of
-.BR curl (1).
+.I ~/.hydrarc
+Default options, one on each line, with or without the dashes.
 .TP
 .I $XDG_STATE_HOME/hydra/queue.json
 Queue of
@@ -1381,7 +1366,6 @@ hydra install\-completions \-\-bin\-name hya
 .RE
 .
 .SH SEE ALSO
-.BR curl (1),
 .BR wget (1),
 .BR hydra\-interactive (1),
 .BR hydra\-checksum (1),
@@ -1395,9 +1379,7 @@ HTTP/2 and HTTP/3 are not spoken:
 .B \-\-http2
 and
 .B \-\-http3
-are accepted and HTTP/1.1 is used, as
-.B curl
-does when the server offers nothing newer.
+are accepted and HTTP/1.1 is used.
 .
 .SH COPYRIGHT
 Copyright \(co 2026 Javad Rajabzadeh.

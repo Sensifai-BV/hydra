@@ -301,52 +301,18 @@ pub enum UrlMode {
     Queue,
 }
 
-/// # Short flags where wget and curl disagree
+/// The engine's own options.
 ///
-/// wget and curl assign incompatible meanings to 15 of 19 common short flags, so no
-/// single namespace can be compatible with both. `--compat=wget|curl` exists for exact
-/// fidelity to either. Native mode still needs *an* assignment, and the rule used here
-/// is: **whichever tool's meaning is expressible in a downloader that does not crawl
-/// and does not upload wins the letter; the other meaning is reachable only under its
-/// own personality.**
+/// What a user types is read by [`crate::transfer`], or rewritten by
+/// [`crate::compat`] in wget mode, and reaches this parser as long options.
 ///
-/// That rule decides every case without a coin flip:
-///
-/// | Flag | wget | curl | Native | Why |
-/// |---|---|---|---|---|
-/// | `-O` | output file | remote-name | **wget** | naming the output is the common need; curl's is `--remote-name` |
-/// | `-o` | log file | output file | **wget** | `-O` is already the output; two spellings for it would be a trap |
-/// | `-c` | continue | — | **wget** | curl spells it `-C -`, which `--compat=curl` accepts |
-/// | `-q` | quiet | — | **wget** | curl's `-s` also maps to quiet |
-/// | `-H` | span-hosts (crawl) | header | **curl** | hydra does not crawl, so the letter is free |
-/// | `-U` | user-agent | — | **wget** | curl's `-A` is a visible alias, so both work |
-/// | `-A` | accept-list (crawl) | user-agent | **curl** | crawl filters are meaningless here |
-/// | `-t` | tries | — | **wget** | curl has no short form for retries |
-/// | `-T` | timeout | upload-file | **wget** | hydra never uploads |
-/// | `-r` | recursive (crawl) | range | **curl** | hydra does not crawl |
-/// | `-L` | relative-only (crawl) | follow redirects | **curl** | only one is meaningful |
-/// | `-i` | input file | include headers | **curl** | see the clustering rule below |
-/// | `-N` | timestamping | — | **wget** | curl's `-R` also maps to remote-time |
-/// | `-P` | directory-prefix | proxytunnel | **wget** | there is no tunnel flag to name |
-/// | `-x` | force-directories | proxy | **curl** | directory forcing does not apply |
-///
-/// A second criterion overrides the first when they disagree: **a short flag that
-/// takes a value cannot be clustered, so when one tool's meaning is boolean and the
-/// other's takes a value, the boolean wins the letter.** `-i` is the case that proves
-/// it. curl's `-i` is boolean, so `curl -iv` means include-headers plus verbose; wget's
-/// `-i` takes a filename. Assigning wget's meaning made `hydra -iv <url>` parse `v` as
-/// an input filename and fail with "cannot read --input-file v" — a silent
-/// misinterpretation rather than an error about the flag. `--input-file` therefore has
-/// no short form in native mode; `--compat=wget` still accepts `-i FILE`.
-///
-/// Under `--compat=wget` or `--compat=curl` the source tool's meaning always applies,
-/// and a flag that cannot be honoured is refused with a reason rather than silently
-/// ignored — an ignored `--limit-rate` can saturate a metered link.
+/// A short flag that takes a value cannot be clustered, so `-i` has to stay
+/// boolean: when it took a file name, `hydra -iv URL` read `v` as that file.
 #[derive(Parser, Debug)]
 #[command(
     name = "hydra",
     version,
-    // wget and curl both take the last of a repeated valued flag (`-o a -o b`),
+    // wget takes the last of a repeated valued flag (`-o a -o b`),
     // and so does every wrapper that prepends its own flags to a command the
     // user already wrote. Refusing the repeat fails scripts the real tools run.
     args_override_self = true,
@@ -388,15 +354,12 @@ pub enum UrlMode {
       hydra interactive                                      queue manager\n  \
       hydra bench --real                                     measure against a real network\n\n\
     COMPATIBILITY:\n  \
-      wget and curl disagree on 15 of 19 common short flags (-O, -o, -c, -q, -H, -U,\n  \
-      -t, -T, -r, -A, -L, -i, -N, -P, -x), so one namespace cannot serve both.\n  \
-      Pick a dialect with --compat=wget|curl, or install named entry points:\n    \
-        hydra compat-link --dry-run    show where the wget/curl links would go\n    \
-        hydra compat-link              create them next to this binary\n  \
-      The dialect comes from the name the binary is invoked as, so a link works\n  \
-      only from a directory on $PATH that comes BEFORE the real curl/wget --\n  \
-      compat-link checks that and says so. `ln -s hydra curl` does the same\n  \
-      thing by hand, but only reaches hydra as ./curl unless that holds.\n  \
+      wget gives most short letters another meaning, so its command line is read\n  \
+      only on request: with --compat=wget, or through a link named wget:\n    \
+        hydra compat-link --dry-run    show where the link would go\n    \
+        hydra compat-link              create it next to this binary\n  \
+      The link works only from a directory on $PATH that comes BEFORE the real\n  \
+      wget -- compat-link checks that and says so.\n  \
       Flags hydra cannot honour are REFUSED with a reason, never ignored."
 )]
 pub struct Cli {
@@ -494,18 +457,18 @@ pub struct Cli {
     pub header_queries: Vec<String>,
 
     /// Send these cookies: a literal `name=value; name2=value2`, or the path
-    /// of a Netscape `cookies.txt` file (`-b`, curl's `--cookie`).
+    /// of a Netscape `cookies.txt` file (`-b`).
     ///
-    /// Which one it is follows curl's rule — an argument containing `=` is a
+    /// Which one it is follows one rule — an argument containing `=` is a
     /// cookie string, anything else is a filename — because that is what every
     /// script already written against `-b` expects.
     #[arg(short = 'b', long = "cookie", value_name = "DATA|FILE")]
     pub cookie: Option<String>,
 
     /// Read cookies from FILE before the first request and write the jar back
-    /// to it at the end (curl's `--cookie-jar`).
+    /// to it at the end.
     ///
-    /// Both directions, unlike curl's write-only `-c`: a jar that is read as
+    /// Both directions: a jar that is read as
     /// well as written is what makes a rotating session survive between runs,
     /// which is the whole reason to keep one on disk. `--load-cookies` and
     /// `--save-cookies` name one direction each when that is what is wanted.
@@ -652,7 +615,7 @@ pub struct Cli {
     ///
     /// Off by default, because it is not free: hashing costs a pass over every byte,
     /// and on a CPU without the SHA extensions that is several seconds per gigabyte
-    /// spent on a figure nobody asked for. `curl` and `wget` never offer it and never
+    /// spent on a figure nobody asked for. `wget` never offers it and never
     /// pay for it. Ask for it when you want it.
     ///
     /// Verification does not need this flag and never did: `--checksum` and a digest
@@ -698,7 +661,7 @@ pub struct Cli {
     #[arg(long = "adaptive", conflicts_with = "no_probe")]
     pub adaptive: bool,
 
-    /// Command-line dialect: native, wget, or curl. Also inferred from the name
+    /// Command-line dialect: native or wget. Also inferred from the name
     /// the binary is invoked as.
     #[arg(long = "compat", value_name = "DIALECT")]
     pub compat: Option<String>,
@@ -707,9 +670,9 @@ pub struct Cli {
     #[arg(long = "stdout")]
     pub stdout: bool,
 
-    /// Name the output from the URL's last path component (curl's `-O`).
+    /// Name the output from the URL's last path component.
     ///
-    /// Already the default when no `-O FILE` is given; accepted so curl
+    /// Already the default when no `-O FILE` is given; accepted so
     /// scripts run unchanged.
     #[arg(long = "remote-name")]
     pub remote_name: bool,
@@ -764,10 +727,10 @@ pub struct Cli {
     #[arg(long = "start-pos", value_name = "OFFSET")]
     pub start_pos: Option<u64>,
 
-    /// Exit non-zero on an HTTP error without writing a file (curl's `-f`).
+    /// Exit non-zero on an HTTP error without writing a file.
     ///
     /// Already the default: an error status from the probe is reported and
-    /// nothing is written. Accepted so curl scripts run unchanged.
+    /// nothing is written. Accepted for scripts that pass it.
     #[arg(long = "fail")]
     pub fail: bool,
 
@@ -795,15 +758,15 @@ pub struct Cli {
     #[arg(long = "remote-time", short = 'N')]
     pub remote_time: bool,
 
-    /// Name the output from the server's Content-Disposition header (curl's `-J`).
+    /// Name the output from the server's Content-Disposition header.
     ///
-    /// Without it the name comes from the URL, as wget and curl do by default.
+    /// Without it the name comes from the URL.
     /// An explicit `-O` always wins.
     #[arg(long = "content-disposition")]
     pub content_disposition: bool,
 
-    /// Follow redirects (curl's `-L`). Always on; `--max-redirs` bounds it.
-    /// Accepted so curl scripts run unchanged.
+    /// Follow redirects. Always on; `--max-redirs` bounds it.
+    /// Accepted for scripts that pass it.
     #[arg(long = "location", short = 'L')]
     pub location: bool,
 
@@ -860,7 +823,7 @@ pub struct Cli {
     pub connect_timeout: Option<f64>,
 
     /// HTTP Basic credentials, `USER:PASSWORD` or just `USER` with
-    /// `--password` (curl's `-u`, wget's `--user`).
+    /// `--password` (wget's `--user`).
     ///
     /// `http://user:pass@host/` in the URL means the same thing. Sent to the
     /// host named on the command line and dropped on a redirect elsewhere.
@@ -883,8 +846,8 @@ pub struct Cli {
     #[arg(long = "etag-save", value_name = "FILE")]
     pub etag_save: Option<PathBuf>,
 
-    /// Retrieve several URLs concurrently (curl's `-Z`). Already the default
-    /// (`--mode same`); accepted so curl scripts run unchanged.
+    /// Retrieve several URLs concurrently. Already the default
+    /// (`--mode same`); accepted for scripts that pass it.
     #[arg(long = "parallel", short = 'Z')]
     pub parallel: bool,
 
@@ -1187,9 +1150,9 @@ pub enum Command {
         bin_name: Option<String>,
     },
 
-    /// Install the `wget` / `curl` dialect entry points as links to this binary.
+    /// Install the `wget` dialect entry point as a link to this binary.
     ///
-    /// The dialect is chosen from `argv[0]`, so a link named `wget` or `curl`
+    /// The dialect is chosen from `argv[0]`, so a link named `wget`
     /// pointing here is the whole mechanism. Doing it by hand with `ln -s` is
     /// where it goes wrong: the link lands in the current directory rather than
     /// a `$PATH` one, or the real tool sits in a directory that comes earlier in
@@ -1198,16 +1161,16 @@ pub enum Command {
     /// actually reach hydra.
     ///
     /// Existing files are never replaced without `--force` — the point is not to
-    /// clobber a system `curl`.
+    /// clobber a system `wget`.
     CompatLink {
         /// Where to put the links. Defaults to the directory this binary is in.
         #[arg(long, value_name = "DIR")]
         dir: Option<PathBuf>,
 
-        /// Names to install. Repeatable; defaults to `wget` and `curl`.
+        /// Names to install. Repeatable; defaults to `wget`.
         ///
-        /// `hydra-wget` and `hydra-curl` are recognised too, and are the safe
-        /// choice when the real tools must keep their names.
+        /// `hydra-wget` is recognised too, and is the safe
+        /// choice when the real tool must keep its name.
         #[arg(long = "name", value_name = "NAME")]
         names: Vec<String>,
 
@@ -1772,10 +1735,10 @@ mod tests {
     ///
     /// This is the bug `hydra -iv <url>` hit: `-i` took a value, so `v` became a
     /// filename and the failure was "cannot read --input-file v" rather than anything
-    /// about flags. Any short whose counterpart in curl or wget is boolean must be
+    /// about flags. Any short whose counterpart in other tools is boolean must be
     /// boolean here too, or muscle-memory clustering silently misparses.
     #[test]
-    fn boolean_shorts_cluster_the_way_curl_and_wget_users_expect() {
+    fn boolean_shorts_cluster_as_flags() {
         for cluster in ["-iv", "-vi", "-Sv", "-vv", "-qi", "-Lv", "-fv", "-Nv"] {
             let c = Cli::try_parse_from(["hydra", cluster, "http://x/f"])
                 .unwrap_or_else(|e| panic!("{cluster} must parse as clustered booleans, got: {e}"));
@@ -1788,9 +1751,9 @@ mod tests {
     }
 
     #[test]
-    fn dash_i_means_include_headers_like_curl() {
+    fn dash_i_means_include_headers() {
         let c = Cli::try_parse_from(["hydra", "-i", "http://x/f"]).unwrap();
-        assert!(c.server_response, "-i is curl's include-headers");
+        assert!(c.server_response, "-i includes the headers");
         let both = Cli::try_parse_from(["hydra", "-iv", "http://x/f"]).unwrap();
         assert!(both.server_response && both.verbose > 0);
     }

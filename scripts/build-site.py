@@ -133,18 +133,17 @@ def manual():
 
 def option_table():
     """Every option the command knows: name to (letter, value placeholder, class)."""
-    text = (ROOT / "crates/hydra-cli/src/curl/table.rs").read_text()
-    curl, own = text.split("pub const HYDRA")
+    text = (ROOT / "crates/hydra-cli/src/transfer/table.rs").read_text()
+    request, own = text.split("pub const HYDRA")
     row = re.compile(r'opt\("([^"]+)", (NONE|\'.\'), (\w+), (\w+), "([^"]*)", "[^"]*"\)')
     found = {}
-    for part, is_own in ((curl, False), (own, True)):
+    for part, is_own in ((request, False), (own, True)):
         for name, letter, _, kind, value in row.findall(part):
             found[name] = (letter.strip("'") if letter != "NONE" else "", value, "Own" if is_own else kind)
     return found
 
 
 NOTES = {
-    "Own": "Hydra only",
     "Inert": "Accepted, no effect",
     "Ftp": "Refused with ftp://, otherwise ignored",
     "Refused": "Refused",

@@ -53,11 +53,11 @@ The request for that new part goes out before the faster connection has finished
 - Basic, Digest and Bearer authentication, `.netrc`, and client certificates
 - Cookie files, and cookies from an installed browser
 - Redirects, retries, conditional requests and compression
-- curl's URL patterns, config files and `--write-out` variables
+- URL patterns, config files and `--write-out` variables
 
 ## Command line
 
-- curl's options, letters, output and exit codes
+- Familiar short options and stable exit codes
 - A wget mode
 - A full-screen queue that can go on in the background
 - JSON reports for scripts

@@ -1880,7 +1880,7 @@ struct Resolved {
     ///
     /// Kept because it changes what the file should be called: a `3xx` chain
     /// starts from a URL the user named, so its filename is theirs to keep
-    /// (this is curl's and wget's rule, and `-O` exists for the rest), while a
+    /// (this is wget's rule too, and `-O` exists for the rest), while a
     /// redirector page means the URL they had named a forwarding stub. Nobody
     /// asked for `index.html`.
     via_html: bool,

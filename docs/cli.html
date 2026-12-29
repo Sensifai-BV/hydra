@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CLI guide | Hydra</title>
-<meta name="description" content="How to use the hydra command: saving files, parallel downloads, mirrors, resuming, checksums, scripting, and moving from curl or wget.">
+<meta name="description" content="How to use the hydra command: saving files, parallel downloads, mirrors, resuming, checksums, scripting, and moving from wget.">
 <link rel="canonical" href="https://hydra.sensifai.com/cli.html">
 <meta property="og:title" content="CLI guide">
-<meta property="og:description" content="How to use the hydra command: saving files, parallel downloads, mirrors, resuming, checksums, scripting, and moving from curl or wget.">
+<meta property="og:description" content="How to use the hydra command: saving files, parallel downloads, mirrors, resuming, checksums, scripting, and moving from wget.">
 <meta property="og:url" content="https://hydra.sensifai.com/cli.html">
 <meta property="og:image" content="https://hydra.sensifai.com/logo.png">
 <meta property="og:type" content="website">
@@ -37,7 +37,7 @@
 <li><a href="#proxies">Proxies</a></li>
 <li><a href="#use-it-in-scripts">Use it in scripts</a></li>
 <li><a href="#the-queue">The queue</a></li>
-<li><a href="#coming-from-curl">Coming from curl</a></li>
+<li><a href="#good-to-know">Good to know</a></li>
 <li><a href="#coming-from-wget">Coming from wget</a></li>
 <li><a href="#browser-cookies-and-session-safety">Browser cookies and session safety</a></li>
 <li><a href="#every-option">Every option</a></li>
@@ -100,7 +100,6 @@
 <p>A wrong digest gives exit status 1. <code>sha512:</code>, <code>sha1:</code> and <code>md5:</code> work too. <code>--print-checksum</code> prints the SHA-256 of what was downloaded, and <code>hydra checksum URL</code> shows the digests a server publishes.</p>
 <p>To find and repair damage in part of a large file, see <a href="manual.html#INTEGRITY">integrity</a> in the manual.</p>
 <h2 id="send-data-and-headers">Send data and headers</h2>
-<p>These work exactly as in curl:</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--json</span> <span class="st">&#39;{&quot;name&quot;:&quot;x&quot;}&#39;</span> https://example.com/api</code></pre>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">-d</span> name=x <span class="at">-d</span> size=2 https://example.com/form</code></pre>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">-F</span> file=@photo.jpg https://example.com/upload</code></pre>
@@ -113,7 +112,7 @@
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">-x</span> socks5h://127.0.0.1:1080 <span class="at">-LO</span> https://example.com/big.iso</code></pre>
 <p>HTTP, SOCKS4, SOCKS4a and SOCKS5 proxies work. For <code>ftp://</code> use a SOCKS proxy: with an HTTP proxy the command stops instead of connecting directly. <code>HTTPS_PROXY</code>, <code>ALL_PROXY</code> and <code>NO_PROXY</code> are read from the environment.</p>
 <h2 id="use-it-in-scripts">Use it in scripts</h2>
-<p><code>-w</code> prints details after a transfer, with curl’s variables:</p>
+<p><code>-w</code> prints details after a transfer, with variables in <code>%{…}</code>:</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">-sS</span> <span class="at">-o</span> /dev/null <span class="at">-w</span> <span class="st">&#39;%{http_code} %{time_total}\n&#39;</span> https://example.com/</code></pre>
 <p><code>--report</code> prints a JSON report of a download: size, time, speed, connections, digest and whether it succeeded. The fields are listed under <a href="manual.html#REPORT">report</a>.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">-s</span> <span class="at">--report</span> <span class="at">-LO</span> https://example.com/big.iso</code></pre>
@@ -159,12 +158,12 @@
 </tr>
 </tbody>
 </table>
-<p>These are curl’s codes. The <a href="manual.html#EXIT_STATUS">manual</a> has more of them.</p>
+<p>The <a href="manual.html#EXIT_STATUS">manual</a> has more of them.</p>
 <h2 id="the-queue">The queue</h2>
 <p><code>hydra interactive</code> opens a full-screen queue where you can add, pause, resume and reorder downloads. It is saved between runs.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> interactive</code></pre>
-<h2 id="coming-from-curl">Coming from curl</h2>
-<p>Replace curl with <code>hydra</code>. Names, letters, output and exit codes are the same, and <code>~/.curlrc</code> is read. The differences worth knowing:</p>
+<h2 id="good-to-know">Good to know</h2>
+<p>Put the options you always want in <code>~/.hydrarc</code>, one on each line. Some limits:</p>
 <ul>
 <li>HTTP requests use HTTP/1.1. <code>--http2</code> and <code>--http3</code> are accepted, and the transfer uses HTTP/1.1.</li>
 <li>An option that Hydra cannot honour, such as <code>--ntlm</code>, stops with exit status 2 or 4 and a message. It is never ignored. These options are marked in <code>hydra --help all</code>.</li>
@@ -173,7 +172,7 @@
 <h2 id="coming-from-wget">Coming from wget</h2>
 <p>Start the command with <code>--compat wget</code>, and it is read the way wget reads it:</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--compat</span> wget <span class="at">-c</span> https://example.com/big.iso</code></pre>
-<p><code>hydra compat-link</code> creates wget and curl links to Hydra, so existing scripts use it. Options that need a crawler, such as <code>-r</code> and <code>--mirror</code>, are refused with a message.</p>
+<p><code>hydra compat-link</code> creates a <code>wget</code> link to Hydra, so existing scripts use it. Options that need a crawler, such as <code>-r</code> and <code>--mirror</code>, are refused with a message.</p>
 <h2 id="browser-cookies-and-session-safety">Browser cookies and session safety</h2>
 <p>After you log in, a website gives your browser a cookie with a long random value. From then on that value is the proof that you are you. The site does not ask for your password again, or for the code from your phone. Whoever has the cookie is logged in as you, until the session ends. Taking it over is called session hijacking, or cookie hijacking.</p>
 <p>Hydra can use such a session, because many downloads are behind a login. This section explains exactly what it does with it, and how to keep it to yourself.</p>
@@ -334,10 +333,9 @@
 <p>Every flag and switch of the <code>hydra</code> command, grouped by what it is for. Type in the box to narrow the list.</p>
 <ul>
 <li><strong>Letters combine.</strong> <code>-sSL</code> is <code>-s -S -L</code>, and a value can follow directly, as in <code>-ofile</code>.</li>
-<li><strong>Switches turn off with <code>--no-</code>.</strong> <code>--no-location</code> undoes an earlier <code>--location</code>, for example one from your <code>~/.curlrc</code>.</li>
+<li><strong>Switches turn off with <code>--no-</code>.</strong> <code>--no-location</code> undoes an earlier <code>--location</code>, for example one from your <code>~/.hydrarc</code>.</li>
 <li><strong>The last value wins</strong> when an option that takes a single value is repeated. Headers, data and form fields add up.</li>
 <li><strong>A long option takes its value</strong> after a space or after <code>=</code>.</li>
-<li><strong>Options marked <em>Hydra only</em></strong> are not known to curl.</li>
 </ul>
 <p>Some options describe the connection in a way that only a single connection can honour, such as a client certificate or <code>--max-time</code>. A download that uses one of them still works, over one connection. The entries say so.</p>
 <h2 id="saving-files">Saving files</h2>
@@ -381,36 +379,36 @@
 
 <p>Deletes the unfinished file when a transfer fails. Leave it out if you want to continue later.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--remove-on-error</span> <span class="at">-O</span> https://example.com/archive.zip</code></pre>
-<h3 class="opt"><span id="sort-by-type"><code>--sort-by-type</code> <var></var></span><small>Hydra only</small></h3>
+<h3 class="opt"><span id="sort-by-type"><code>--sort-by-type</code> <var></var></span></h3>
 
 <p>Moves the finished file into a folder for its kind, such as <code>Video</code>, <code>Compressed</code> or <code>Documents</code>. The kind is told from the contents, not from the name. <code>hydra formats</code> lists what is recognised.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--sort-by-type</span> <span class="at">--output-dir</span> downloads <span class="at">-O</span> https://example.com/archive.zip</code></pre>
-<h3 class="opt"><span id="no-save"><code>--no-save</code> <var></var></span><small>Hydra only</small></h3>
+<h3 class="opt"><span id="no-save"><code>--no-save</code> <var></var></span></h3>
 
 <p>Downloads and measures, and writes no file. Use it to test a server or to get a digest.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--no-save</span> <span class="at">--print-checksum</span> https://example.com/big.iso</code></pre>
-<h3 class="opt"><span id="preview"><code>--preview</code> <var></var></span><small>Hydra only</small></h3>
+<h3 class="opt"><span id="preview"><code>--preview</code> <var></var></span></h3>
 
 <p>Lists the files inside a remote ZIP archive. Only the index at the end of the archive is fetched. Other archive formats are not supported.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--preview</span> https://example.com/release.zip</code></pre>
 <h2 id="parallel-downloads-and-mirrors">Parallel downloads and mirrors</h2>
-<h3 class="opt"><span id="connections"><code>--connections</code> <var>&lt;num&gt;</var></span><small>Hydra only</small></h3>
+<h3 class="opt"><span id="connections"><code>--connections</code> <var>&lt;num&gt;</var></span></h3>
 
 <p>Sets how many connections one download uses. The default is up to 4, and <code>1</code> turns parallel downloading off. More connections help when each one is held back by distance or by a limit on the server.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--connections</span> 8 <span class="at">-O</span> https://example.com/big.iso</code></pre>
-<h3 class="opt"><span id="adaptive"><code>--adaptive</code> <var></var></span><small>Hydra only</small></h3>
+<h3 class="opt"><span id="adaptive"><code>--adaptive</code> <var></var></span></h3>
 
 <p>Starts with one connection and adds more only while they make the download faster. <code>--connections</code> becomes the upper limit.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--adaptive</span> <span class="at">--connections</span> 8 <span class="at">-O</span> https://example.com/big.iso</code></pre>
-<h3 class="opt"><span id="polite"><code>--polite</code> <var></var></span><small>Hydra only</small></h3>
+<h3 class="opt"><span id="polite"><code>--polite</code> <var></var></span></h3>
 
 <p>Uses one connection for each host. Choose it for small servers run by volunteers.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--polite</span> <span class="at">-O</span> https://example.com/big.iso</code></pre>
-<h3 class="opt"><span id="max-total-connections"><code>--max-total-connections</code> <var>&lt;num&gt;</var></span><small>Hydra only</small></h3>
+<h3 class="opt"><span id="max-total-connections"><code>--max-total-connections</code> <var>&lt;num&gt;</var></span></h3>
 
 <p>Limits the connections to all hosts together. The default is 16. It matters most with a long list of mirrors.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--mirrors</span> <span class="at">--max-total-connections</span> 6 <span class="at">-o</span> big.iso https://a.example/big.iso https://b.example/big.iso</code></pre>
-<h3 class="opt"><span id="mirrors"><code>--mirrors</code> <var></var></span><small>Hydra only</small></h3>
+<h3 class="opt"><span id="mirrors"><code>--mirrors</code> <var></var></span></h3>
 
 <p>Treats all URLs as copies of one file and takes parts from each. The copies must agree on the size and on a strong <code>ETag</code>; one that differs is dropped, with the reason printed. Headers and logins you give are sent to every URL you name.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--mirrors</span> <span class="at">-o</span> big.iso https://a.example/big.iso https://b.example/big.iso</code></pre>
@@ -424,29 +422,29 @@
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">-Z</span> <span class="at">--parallel-max</span> 4 <span class="at">--remote-name-all</span> https://example.com/part<span class="pp">[</span><span class="ss">1</span><span class="pp">-</span><span class="ss">20</span><span class="pp">]</span>.zip</code></pre>
 <h3 class="opt"><span id="parallel-immediate"><code>--parallel-immediate</code> <var></var></span><small>Accepted, no effect</small></h3>
 
-<p>curl uses it to open new connections without waiting to share one. Hydra always does so.</p>
+<p>Opens new connections without waiting to share one. Hydra always does so.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">-Z</span> <span class="at">--parallel-immediate</span> <span class="at">--remote-name-all</span> https://example.com/a.zip https://example.com/b.zip</code></pre>
 <h3 class="opt"><span id="metalink"><code>--metalink</code> <var></var></span></h3>
 
 <p>Reads the URL or local file as a Metalink document, which names a file’s mirrors, size and digest. A name ending in <code>.meta4</code> or <code>.metalink</code> is recognised by the parallel-download options without it. Logins and cookies go to the host of the document only, not to the mirrors it names.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--metalink</span> https://example.com/big.iso.meta4</code></pre>
-<h3 class="opt"><span id="metalink-file"><code>--metalink-file</code> <var>&lt;name&gt;</var></span><small>Hydra only</small></h3>
+<h3 class="opt"><span id="metalink-file"><code>--metalink-file</code> <var>&lt;name&gt;</var></span></h3>
 
 <p>Fetches one of the files a Metalink document describes. Without it all of them are fetched, one after another.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--metalink</span> <span class="at">--metalink-file</span> big.iso https://example.com/release.meta4</code></pre>
-<h3 class="opt"><span id="metalink-location"><code>--metalink-location</code> <var>&lt;loc[,loc]&gt;</var></span><small>Hydra only</small></h3>
+<h3 class="opt"><span id="metalink-location"><code>--metalink-location</code> <var>&lt;loc[,loc]&gt;</var></span></h3>
 
 <p>Prefers mirrors in these countries, best first, as two-letter codes. The others stay in reserve.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--metalink</span> <span class="at">--metalink-location</span> de,nl https://example.com/big.iso.meta4</code></pre>
-<h3 class="opt"><span id="metalink-language"><code>--metalink-language</code> <var>&lt;lang&gt;</var></span> <span id="metalink-os"><code>--metalink-os</code> <var>&lt;os&gt;</var></span> <span id="metalink-version"><code>--metalink-version</code> <var>&lt;version&gt;</var></span><small>Hydra only</small></h3>
+<h3 class="opt"><span id="metalink-language"><code>--metalink-language</code> <var>&lt;lang&gt;</var></span> <span id="metalink-os"><code>--metalink-os</code> <var>&lt;os&gt;</var></span> <span id="metalink-version"><code>--metalink-version</code> <var>&lt;version&gt;</var></span></h3>
 
 <p>Pick the files of a Metalink document that match a language, a system or a version. A file that does not state one still matches.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--metalink</span> <span class="at">--metalink-os</span> linux <span class="at">--metalink-language</span> en <span class="at">--metalink-version</span> 2.0 https://example.com/app.meta4</code></pre>
-<h3 class="opt"><span id="metalink-preferred-protocol"><code>--metalink-preferred-protocol</code> <var>&lt;proto&gt;</var></span><small>Hydra only</small></h3>
+<h3 class="opt"><span id="metalink-preferred-protocol"><code>--metalink-preferred-protocol</code> <var>&lt;proto&gt;</var></span></h3>
 
 <p>Prefers mirrors that use <code>http</code>, <code>https</code> or <code>ftp</code>. HTTP mirrors come first by default. <code>none</code> follows the order in the document.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--metalink</span> <span class="at">--metalink-preferred-protocol</span> https https://example.com/big.iso.meta4</code></pre>
-<h3 class="opt"><span id="no-follow-metalink"><code>--no-follow-metalink</code> <var></var></span><small>Hydra only</small></h3>
+<h3 class="opt"><span id="no-follow-metalink"><code>--no-follow-metalink</code> <var></var></span></h3>
 
 <p>Saves a Metalink document itself, where Hydra would have downloaded the file it describes.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--no-follow-metalink</span> <span class="at">-o</span> big.meta4 https://example.com/big.iso.meta4</code></pre>
@@ -504,23 +502,23 @@
 <p>Limits how often requests start when there are several URLs: <code>10/m</code> is ten a minute. The units are <code>s</code>, <code>m</code>, <code>h</code> and <code>d</code>, and an hour is meant when there is none.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--rate</span> 30/m <span class="at">--remote-name-all</span> https://example.com/page<span class="pp">[</span><span class="ss">1</span><span class="pp">-</span><span class="ss">90</span><span class="pp">]</span>.html</code></pre>
 <h2 id="checking-files">Checking files</h2>
-<h3 class="opt"><span id="checksum"><code>--checksum</code> <var>&lt;hash&gt;</var></span><small>Hydra only</small></h3>
+<h3 class="opt"><span id="checksum"><code>--checksum</code> <var>&lt;hash&gt;</var></span></h3>
 
 <p>Compares the finished file with a digest and ends with status 1 when they differ. Write <code>sha256:</code>, <code>sha512:</code>, <code>sha1:</code> or <code>md5:</code> before the digest. A digest alone is recognised by its length.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--checksum</span> sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef <span class="at">-O</span> https://example.com/big.iso</code></pre>
-<h3 class="opt"><span id="print-checksum"><code>--print-checksum</code> <var></var></span><small>Hydra only</small></h3>
+<h3 class="opt"><span id="print-checksum"><code>--print-checksum</code> <var></var></span></h3>
 
 <p>Prints the SHA-256 of what was downloaded.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--print-checksum</span> <span class="at">-O</span> https://example.com/big.iso</code></pre>
-<h3 class="opt"><span id="emit-manifest"><code>--emit-manifest</code> <var>&lt;file&gt;</var></span><small>Hydra only</small></h3>
+<h3 class="opt"><span id="emit-manifest"><code>--emit-manifest</code> <var>&lt;file&gt;</var></span></h3>
 
 <p>Writes a file with one digest for each chunk of the download. With it, later damage can be found and repaired chunk by chunk.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--emit-manifest</span> big.manifest <span class="at">-O</span> https://example.com/big.iso</code></pre>
-<h3 class="opt"><span id="chunk-size"><code>--chunk-size</code> <var>&lt;bytes&gt;</var></span><small>Hydra only</small></h3>
+<h3 class="opt"><span id="chunk-size"><code>--chunk-size</code> <var>&lt;bytes&gt;</var></span></h3>
 
 <p>Sets the chunk size of that manifest in bytes. The default is 4 MiB. Smaller chunks make repairs cheaper and the manifest longer.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--emit-manifest</span> big.manifest <span class="at">--chunk-size</span> 1048576 <span class="at">-O</span> https://example.com/big.iso</code></pre>
-<h3 class="opt"><span id="chunk-digests"><code>--chunk-digests</code> <var>&lt;file&gt;</var></span><small>Hydra only</small></h3>
+<h3 class="opt"><span id="chunk-digests"><code>--chunk-digests</code> <var>&lt;file&gt;</var></span></h3>
 
 <p>Checks each chunk against a manifest as it arrives, and fetches a wrong one again.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--chunk-digests</span> big.manifest <span class="at">-O</span> https://example.com/big.iso</code></pre>
@@ -545,7 +543,7 @@
 
 <p>Names a URL. It is the same as writing the URL alone, and useful in config files.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--url</span> https://example.com/</code></pre>
-<h3 class="opt"><span id="input-file"><code>--input-file</code> <var>&lt;file&gt;</var></span><small>Hydra only</small></h3>
+<h3 class="opt"><span id="input-file"><code>--input-file</code> <var>&lt;file&gt;</var></span></h3>
 
 <p>Reads URLs from a file, one on each line. Empty lines and lines that start with <code>#</code> are skipped, and <code>-</code> reads standard input.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--remote-name-all</span> <span class="at">--input-file</span> urls.txt</code></pre>
@@ -701,13 +699,13 @@
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">-b</span> cookies.txt https://example.com/account</code></pre>
 <h3 class="opt"><span id="cookie-jar"><code>-c, --cookie-jar</code> <var>&lt;filename&gt;</var></span></h3>
 
-<p>Writes all cookies to this file at the end, in the format curl and wget use. Give the same file to <code>-b</code> and <code>-c</code> to keep a session. Treat the file as a password.</p>
+<p>Writes all cookies to this file at the end, in the common <code>cookies.txt</code> format. Give the same file to <code>-b</code> and <code>-c</code> to keep a session. Treat the file as a password.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">-b</span> cookies.txt <span class="at">-c</span> cookies.txt <span class="at">-d</span> user=ada https://example.com/login</code></pre>
 <h3 class="opt"><span id="junk-session-cookies"><code>-j, --junk-session-cookies</code> <var></var></span></h3>
 
 <p>Skips cookies without an expiry date when a file is read, as if the browser had been restarted.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">-j</span> <span class="at">-b</span> cookies.txt https://example.com/</code></pre>
-<h3 class="opt"><span id="cookies-from-browser"><code>--cookies-from-browser</code> <var>&lt;browser[:profile]&gt;</var></span><small>Hydra only</small></h3>
+<h3 class="opt"><span id="cookies-from-browser"><code>--cookies-from-browser</code> <var>&lt;browser[:profile]&gt;</var></span></h3>
 
 <p>Uses the cookies your own browser holds for the first host you download from. Name a browser, and a profile after a colon if you want another than the default one. See <a href="#browser-cookies-and-session-safety">browser cookies and session safety</a>.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--cookies-from-browser</span> firefox:work <span class="at">-LO</span> https://example.com/members/big.iso</code></pre>
@@ -882,7 +880,7 @@
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--unix-socket</span> /var/run/docker.sock http://localhost/version</code></pre>
 <h3 class="opt"><span id="happy-eyeballs-timeout-ms"><code>--happy-eyeballs-timeout-ms</code> <var>&lt;ms&gt;</var></span> <span id="keepalive-time"><code>--keepalive-time</code> <var>&lt;seconds&gt;</var></span> <span id="no-keepalive"><code>--no-keepalive</code> <var></var></span> <span id="tcp-fastopen"><code>--tcp-fastopen</code> <var></var></span> <span id="tcp-nodelay"><code>--tcp-nodelay</code> <var></var></span><small>Accepted, no effect</small></h3>
 
-<p>These tune how curl opens and keeps its connections. Hydra makes these choices itself.</p>
+<p>These tune how connections are opened and kept. Hydra makes these choices itself.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--tcp-nodelay</span> https://example.com/</code></pre>
 <h2 id="ftp">FTP</h2>
 <p>Hydra downloads files over FTP, in passive mode. Uploads and listings are refused.</p>
@@ -947,7 +945,7 @@
 
 <p>Prints text after each transfer, with values such as <code>%{http_code}</code>, <code>%{size_download}</code>, <code>%{time_total}</code> and <code>%{url_effective}</code>. <code>%{json}</code> prints them all, and <code>\n</code> is a line break.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">-s</span> <span class="at">-o</span> /dev/null <span class="at">-w</span> <span class="st">&#39;%{http_code} %{time_total}\n&#39;</span> https://example.com/</code></pre>
-<h3 class="opt"><span id="report"><code>--report</code> <var></var></span><small>Hydra only</small></h3>
+<h3 class="opt"><span id="report"><code>--report</code> <var></var></span></h3>
 
 <p>Prints a JSON document about the download: size, time, speed, connections, digest and success. The <a href="manual.html#REPORT">manual</a> lists the fields.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">-s</span> <span class="at">--report</span> <span class="at">-O</span> https://example.com/big.iso</code></pre>
@@ -967,34 +965,34 @@
 
 <p>Writes messages to a file and not to the terminal. <code>-</code> sends them to standard output.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--stderr</span> messages.txt <span class="at">-O</span> https://example.com/archive.zip</code></pre>
-<h3 class="opt"><span id="logfile"><code>--logfile</code> <var>&lt;file&gt;</var></span><small>Hydra only</small></h3>
+<h3 class="opt"><span id="logfile"><code>--logfile</code> <var>&lt;file&gt;</var></span></h3>
 
 <p>Writes the messages of a parallel download to a file.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--logfile</span> download.log <span class="at">-O</span> https://example.com/big.iso</code></pre>
 <h3 class="opt"><span id="no-buffer"><code>-N, --no-buffer</code> <var></var></span> <span id="styled-output"><code>--styled-output</code> <var></var></span> <span id="trace-config"><code>--trace-config</code> <var>&lt;string&gt;</var></span> <span id="trace-ids"><code>--trace-ids</code> <var></var></span><small>Accepted, no effect</small></h3>
 
-<p>These change how curl prints. Hydra writes data as soon as it arrives and prints headers without styling.</p>
+<p>These change how output is printed. Hydra writes data as soon as it arrives and prints headers without styling.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">-N</span> https://example.com/stream</code></pre>
 <h2 id="configuration-and-help">Configuration and help</h2>
 <h3 class="opt"><span id="config"><code>-K, --config</code> <var>&lt;file&gt;</var></span></h3>
 
-<p>Reads options from a file, one on each line, with or without the dashes. <code>-</code> reads standard input. <code>~/.curlrc</code> is read this way at every start.</p>
+<p>Reads options from a file, one on each line, with or without the dashes. <code>-</code> reads standard input. <code>~/.hydrarc</code> is read this way at every start.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">-K</span> nightly.conf</code></pre>
 <h3 class="opt"><span id="disable"><code>-q, --disable</code> <var></var></span></h3>
 
-<p>Skips <code>~/.curlrc</code>. It has to be the first option.</p>
+<p>Skips <code>~/.hydrarc</code>. It has to be the first option.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">-q</span> https://example.com/</code></pre>
 <h3 class="opt"><span id="variable"><code>--variable</code> <var>&lt;[%]name=text/@file&gt;</var></span></h3>
 
 <p>Sets a variable. <code>%NAME</code> takes it from the environment, and <code>name@file</code> from a file. Use it by writing <code>--expand-</code> before any long option that takes a value: <code>{{name}}</code> is replaced, and <code>{{name:url}}</code>, <code>:json</code>, <code>:b64</code> and <code>:trim</code> convert it.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--variable</span> user=ada <span class="at">--expand-url</span> <span class="st">&#39;https://example.com/{{user}}&#39;</span></code></pre>
-<h3 class="opt"><span id="compat"><code>--compat</code> <var>&lt;dialect&gt;</var></span><small>Hydra only</small></h3>
+<h3 class="opt"><span id="compat"><code>--compat</code> <var>&lt;dialect&gt;</var></span></h3>
 
-<p>Reads the rest of the command the way <code>curl</code> or <code>wget</code> would. It has to be the first option.</p>
+<p>Reads the rest of the command the way <code>wget</code> would. It has to be the first option.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--compat</span> wget <span class="at">-c</span> https://example.com/big.iso</code></pre>
 <h3 class="opt"><span id="help"><code>-h, --help</code> <var>&lt;category&gt;</var></span></h3>
 
-<p>Prints the common options. <code>--help all</code> lists every one and <code>--help hydra</code> those that curl does not have.</p>
+<p>Prints the common options. <code>--help all</code> lists every one and <code>--help hydra</code> those for parallel downloads.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--help</span> all</code></pre>
 <h3 class="opt"><span id="manual"><code>-M, --manual</code> <var></var></span></h3>
 
@@ -1005,7 +1003,7 @@
 <p>Prints the version, the protocols and the features.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> <span class="at">--version</span></code></pre>
 <h2 id="options-for-other-protocols">Options for other protocols</h2>
-<p>curl speaks protocols that Hydra does not. Its options for them are accepted, so a shared <code>~/.curlrc</code> keeps working, and have no effect.</p>
+<p>These options belong to protocols that Hydra does not speak. They are accepted, so scripts that pass them keep working, and have no effect.</p>
 <h3 class="opt"><span id="compressed-ssh"><code>--compressed-ssh</code> <var></var></span> <span id="hostpubmd5"><code>--hostpubmd5</code> <var>&lt;md5&gt;</var></span> <span id="hostpubsha256"><code>--hostpubsha256</code> <var>&lt;sha256&gt;</var></span> <span id="pubkey"><code>--pubkey</code> <var>&lt;key&gt;</var></span><small>Accepted, no effect</small></h3>
 
 <p>For SFTP and SCP.</p>
@@ -1077,9 +1075,6 @@
 <h3 class="opt"><span id="ipfs-gateway"><code>--ipfs-gateway</code> <var>&lt;URL&gt;</var></span><small>Refused</small></h3>
 
 <p>IPFS addresses are not supported. Use the HTTPS address of a gateway.</p>
-<h3 class="opt"><span id="libcurl"><code>--libcurl</code> <var>&lt;file&gt;</var></span><small>Refused</small></h3>
-
-<p>Hydra does not write C source for a command. See <a href="libhydra/">libhydra</a> for using it from C.</p>
 <h3 class="opt"><span id="xattr"><code>--xattr</code> <var></var></span><small>Refused</small></h3>
 
 <p>The source address cannot be stored in the file’s extended attributes.</p>
@@ -1238,7 +1233,7 @@
 </tbody>
 </table>
 <h4 id="compat-link">hydra compat-link</h4>
-<p>Creates links named <code>wget</code> and <code>curl</code> that start Hydra in that mode, and tells you whether your shell will find them first.</p>
+<p>Creates a link named <code>wget</code> that starts Hydra in that mode, and tells you whether your shell will find it first.</p>
 <pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">hydra</span> compat-link <span class="at">--dir</span> ~/bin <span class="at">--name</span> wget <span class="at">--dry-run</span></code></pre>
 <table>
 <thead>
@@ -1250,7 +1245,7 @@
 <tbody>
 <tr>
 <td><code>--dir DIR</code></td>
-<td>Where to put the links. The default is the folder Hydra is in</td>
+<td>Where to put the link. The default is the folder Hydra is in</td>
 </tr>
 <tr>
 <td><code>--name NAME</code></td>

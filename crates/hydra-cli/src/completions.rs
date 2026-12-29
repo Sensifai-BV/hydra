@@ -35,7 +35,7 @@ pub const DEFAULT_BIN: &str = "hydra";
 /// Render `shell`'s completion script for the command `bin`, from the live
 /// option table.
 pub fn render(shell: Shell, bin: &str) -> String {
-    let mut cmd = crate::curl::command();
+    let mut cmd = crate::transfer::command();
     let mut buf = Vec::new();
     generate(shell, &mut cmd, bin, &mut buf);
     String::from_utf8(buf).expect("clap_complete generators always emit UTF-8")

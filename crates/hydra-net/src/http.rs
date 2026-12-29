@@ -4460,7 +4460,7 @@ mod host_header_tests {
     /// `s3q.ait.dtu.dk:9000` hands out SigV4 presigned URLs, and SigV4 signs
     /// `host`. Sending `Host: s3q.ait.dtu.dk` for a signature minted over
     /// `s3q.ait.dtu.dk:9000` is a different canonical request, so the store
-    /// answered `SignatureDoesNotMatch` — on a URL curl fetched from the same
+    /// answered `SignatureDoesNotMatch` — on a URL other clients fetched from the same
     /// machine a second later. Every object store on a non-default port was
     /// unreachable, and the error blamed the signature rather than the client.
     #[test]

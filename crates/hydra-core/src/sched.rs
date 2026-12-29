@@ -89,7 +89,7 @@ const REPAIR_WARM_SAMPLES: u32 = 3;
 /// on one fair path show apparent divergences of 15-20% for a window or two
 /// while their estimates catch up with each other, and the repair test cannot
 /// tell that from a connection that is genuinely slower. Traced on a uniform
-/// four-connection transfer with perfectly fair TCP (four plain `curl` ranges
+/// four-connection transfer with perfectly fair TCP (four plain single-connection ranges
 /// finish within 10 ms of each other): the good runs stole 9 and 17 MB slivers
 /// at t=0.8 s and t=1.8 s on exactly such a blip, and each sliver became an
 /// orphan that cost a fresh round trip in the tail; the bad runs cascaded into
@@ -1093,7 +1093,7 @@ pub struct Snapshot {
 /// nothing else, and a dormant connection row that cannot say WHY it is dormant
 /// reads as a dropped connection. That is how a transfer behaving correctly —
 /// the in-band search measured two connections as slower than one and settled at
-/// one, matching `curl` on the same object — came to be filed as a bug: the rows
+/// one, matching a single-stream client on the same object — came to be filed as a bug: the rows
 /// said "waiting (connection limit)" and nothing said a measurement had been
 /// taken or what it concluded.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

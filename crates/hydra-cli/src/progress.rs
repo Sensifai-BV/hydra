@@ -152,7 +152,7 @@ impl Progress {
     }
 
     /// Write one human line: to the log file when one was named, else to stderr.
-    /// stdout belongs to data alone, as in curl and wget.
+    /// stdout belongs to data alone.
     fn emit(&self, s: &str) {
         use std::io::Write as _;
         if let Some(f) = &self.log {

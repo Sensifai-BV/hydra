@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use tokio::io::AsyncWriteExt;
 
 const DEFAULT_MAX_REDIRECTS: i64 = 50;
-/// Bodies larger than this ask permission first, as curl's do.
+/// Bodies larger than this ask permission first.
 const EXPECT_ABOVE: u64 = 1024 * 1024;
 /// Below this a second connection costs more than it saves.
 const ACCELERATE_FROM: u64 = 1024 * 1024;
@@ -184,7 +184,7 @@ impl Shared {
         }
     }
 
-    /// Fetch one URL, retrying as asked; returns curl's exit code.
+    /// Fetch one URL, retrying as asked; returns the exit code.
     pub async fn run(&self, item: &Item) -> i32 {
         let mut info = Info {
             url: item.url.url.clone(),
@@ -1433,7 +1433,7 @@ fn ftp_code(why: &str) -> i32 {
     }
 }
 
-/// What a followed redirect does to the request (RFC 9110 §15.4 as curl reads it).
+/// What a followed redirect does to the request (RFC 9110 §15.4).
 fn redirect_method(op: &Op, status: u16, ask: &mut Ask) {
     let posts = ask.method == "POST" || (ask.forced && ask.body.is_some());
     let to_get = match status {
@@ -1690,7 +1690,7 @@ mod tests {
     }
 
     #[test]
-    fn ftp_failures_map_to_curls_codes() {
+    fn ftp_failures_map_to_exit_codes() {
         assert_eq!(ftp_code("530 Login incorrect"), 67);
         assert_eq!(ftp_code("550 No such file"), 78);
         assert_eq!(ftp_code("could not resolve host"), 6);

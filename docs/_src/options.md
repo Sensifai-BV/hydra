@@ -3,10 +3,9 @@
 Every flag and switch of the `hydra` command, grouped by what it is for. Type in the box to narrow the list.
 
 - **Letters combine.** `-sSL` is `-s -S -L`, and a value can follow directly, as in `-ofile`.
-- **Switches turn off with `--no-`.** `--no-location` undoes an earlier `--location`, for example one from your `~/.curlrc`.
+- **Switches turn off with `--no-`.** `--no-location` undoes an earlier `--location`, for example one from your `~/.hydrarc`.
 - **The last value wins** when an option that takes a single value is repeated. Headers, data and form fields add up.
 - **A long option takes its value** after a space or after `=`.
-- **Options marked *Hydra only*** are not known to curl.
 
 Some options describe the connection in a way that only a single connection can honour, such as a client certificate or `--max-time`. A download that uses one of them still works, over one connection. The entries say so.
 
@@ -155,7 +154,7 @@ hydra -Z --parallel-max 4 --remote-name-all https://example.com/part[1-20].zip
 ```
 
 ### parallel-immediate
-curl uses it to open new connections without waiting to share one. Hydra always does so.
+Opens new connections without waiting to share one. Hydra always does so.
 
 ```bash
 hydra -Z --parallel-immediate --remote-name-all https://example.com/a.zip https://example.com/b.zip
@@ -641,7 +640,7 @@ hydra -b cookies.txt https://example.com/account
 ```
 
 ### cookie-jar
-Writes all cookies to this file at the end, in the format curl and wget use. Give the same file to `-b` and `-c` to keep a session. Treat the file as a password.
+Writes all cookies to this file at the end, in the common `cookies.txt` format. Give the same file to `-b` and `-c` to keep a session. Treat the file as a password.
 
 ```bash
 hydra -b cookies.txt -c cookies.txt -d user=ada https://example.com/login
@@ -959,7 +958,7 @@ hydra --unix-socket /var/run/docker.sock http://localhost/version
 ```
 
 ### happy-eyeballs-timeout-ms keepalive-time no-keepalive tcp-fastopen tcp-nodelay
-These tune how curl opens and keeps its connections. Hydra makes these choices itself.
+These tune how connections are opened and kept. Hydra makes these choices itself.
 
 ```bash
 hydra --tcp-nodelay https://example.com/
@@ -1119,7 +1118,7 @@ hydra --logfile download.log -O https://example.com/big.iso
 ```
 
 ### no-buffer styled-output trace-config trace-ids
-These change how curl prints. Hydra writes data as soon as it arrives and prints headers without styling.
+These change how output is printed. Hydra writes data as soon as it arrives and prints headers without styling.
 
 ```bash
 hydra -N https://example.com/stream
@@ -1128,14 +1127,14 @@ hydra -N https://example.com/stream
 ## Configuration and help
 
 ### config
-Reads options from a file, one on each line, with or without the dashes. `-` reads standard input. `~/.curlrc` is read this way at every start.
+Reads options from a file, one on each line, with or without the dashes. `-` reads standard input. `~/.hydrarc` is read this way at every start.
 
 ```bash
 hydra -K nightly.conf
 ```
 
 ### disable
-Skips `~/.curlrc`. It has to be the first option.
+Skips `~/.hydrarc`. It has to be the first option.
 
 ```bash
 hydra -q https://example.com/
@@ -1149,14 +1148,14 @@ hydra --variable user=ada --expand-url 'https://example.com/{{user}}'
 ```
 
 ### compat
-Reads the rest of the command the way `curl` or `wget` would. It has to be the first option.
+Reads the rest of the command the way `wget` would. It has to be the first option.
 
 ```bash
 hydra --compat wget -c https://example.com/big.iso
 ```
 
 ### help
-Prints the common options. `--help all` lists every one and `--help hydra` those that curl does not have.
+Prints the common options. `--help all` lists every one and `--help hydra` those for parallel downloads.
 
 ```bash
 hydra --help all
@@ -1178,7 +1177,7 @@ hydra --version
 
 ## Options for other protocols
 
-curl speaks protocols that Hydra does not. Its options for them are accepted, so a shared `~/.curlrc` keeps working, and have no effect.
+These options belong to protocols that Hydra does not speak. They are accepted, so scripts that pass them keep working, and have no effect.
 
 ### compressed-ssh hostpubmd5 hostpubsha256 pubkey
 For SFTP and SCP.
@@ -1270,9 +1269,6 @@ Abstract sockets are not supported. `--unix-socket` works for those with a path.
 
 ### ipfs-gateway
 IPFS addresses are not supported. Use the HTTPS address of a gateway.
-
-### libcurl
-Hydra does not write C source for a command. See [libhydra](libhydra/) for using it from C.
 
 ### xattr
 The source address cannot be stored in the file's extended attributes.
@@ -1378,7 +1374,7 @@ hydra install-completions zsh --dry-run
 
 #### hydra compat-link {#compat-link}
 
-Creates links named `wget` and `curl` that start Hydra in that mode, and tells you whether your shell will find them first.
+Creates a link named `wget` that starts Hydra in that mode, and tells you whether your shell will find it first.
 
 ```bash
 hydra compat-link --dir ~/bin --name wget --dry-run
@@ -1386,7 +1382,7 @@ hydra compat-link --dir ~/bin --name wget --dry-run
 
 | Option | Meaning |
 |---|---|
-| `--dir DIR` | Where to put the links. The default is the folder Hydra is in |
+| `--dir DIR` | Where to put the link. The default is the folder Hydra is in |
 | `--name NAME` | Which link to create. Can be repeated |
 | `--force` | Replaces a file that is already there |
 | `--dry-run` | Shows what would happen |

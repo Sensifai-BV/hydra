@@ -1,4 +1,4 @@
-//! The `hydra` binary driven the way a curl user would drive curl.
+//! The `hydra` binary driven from its command line.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -309,7 +309,7 @@ impl Origin {
             "HTTPS_PROXY",
             "all_proxy",
             "ALL_PROXY",
-            "CURL_HOME",
+            "HYDRA_HOME",
             "XDG_CONFIG_HOME",
         ] {
             c.env_remove(v);
@@ -361,7 +361,7 @@ fn the_body_goes_to_stdout_and_everything_else_to_stderr() {
 }
 
 #[test]
-fn a_plain_get_sends_the_request_curl_sends() {
+fn a_plain_get_sends_the_expected_request() {
     let o = Origin::new();
     let host = o.base.trim_start_matches("http://").to_string();
     assert_eq!(
@@ -388,7 +388,7 @@ fn a_plain_get_sends_the_request_curl_sends() {
 }
 
 #[test]
-fn bodies_are_sent_in_every_form_curl_has() {
+fn bodies_are_sent_in_every_form() {
     let o = Origin::new();
     o.put("up.txt", b"file body");
     let sent = o.text("-s -d a=b -d c=d U/echo");
@@ -436,7 +436,7 @@ fn bodies_are_sent_in_every_form_curl_has() {
 }
 
 #[test]
-fn redirects_follow_only_when_asked_and_change_the_method_as_curl_does() {
+fn redirects_follow_only_when_asked_and_change_the_method() {
     let o = Origin::new();
     assert_eq!(o.text("-s U/moved"), "moved\n");
     assert!(o.text("-sL -d a=b U/moved").starts_with("GET /echo "));
@@ -454,7 +454,7 @@ fn redirects_follow_only_when_asked_and_change_the_method_as_curl_does() {
 }
 
 #[test]
-fn failures_use_curls_exit_codes_and_wording() {
+fn failures_have_their_own_exit_codes_and_wording() {
     let o = Origin::new();
     for (args, code, says) in [
         (
@@ -525,7 +525,7 @@ fn cookies_persist_through_a_jar_and_between_urls() {
 }
 
 #[test]
-fn outputs_land_where_curl_puts_them() {
+fn outputs_land_where_the_options_say() {
     let o = Origin::new();
     o.text("-s -O U/small -o second U/small");
     assert_eq!(
@@ -745,7 +745,7 @@ fn an_interrupted_file_is_continued_from_its_end() {
 }
 
 #[test]
-fn the_engines_own_options_work_beside_curls() {
+fn the_engines_own_options_work_beside_the_others() {
     let o = Origin::new();
     o.text("-s --mirrors -o m U/big U/big?again");
     assert!(o.file("m") == big());
@@ -796,6 +796,14 @@ fn traces_and_local_files_work_without_a_network() {
     assert!(String::from_utf8(o.file("h"))
         .unwrap()
         .contains("68 65 6c 6c 6f 0a"));
+}
+
+#[test]
+fn default_options_come_from_hydrarc_unless_q_is_first() {
+    let o = Origin::new();
+    o.put(".hydrarc", b"# defaults\nuser-agent = mine/1\n");
+    assert!(o.text("-s U/echo").contains("User-Agent: mine/1"));
+    assert!(!o.text("-q -s U/echo").contains("mine/1"));
 }
 
 #[test]

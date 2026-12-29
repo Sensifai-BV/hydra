@@ -348,9 +348,8 @@ impl Target {
     ///
     /// `source` is the address the USER named — the start of the chain, not the
     /// previous hop. That is what makes `a -> b -> a` restore at `a` what it
-    /// dropped at `b`, and it is the rule curl follows for the same reason: the
-    /// credential was typed for `a`, so leaving `a` is what revokes it and
-    /// returning is what makes it applicable again.
+    /// dropped at `b`: the credential was typed for `a`, so leaving `a` is
+    /// what revokes it and returning is what makes it applicable again.
     ///
     /// Ordinary headers and the `User-Agent` survive every hop. A hop that
     /// leaves the origin drops [`ORIGIN_CREDENTIALS`]: a bearer token typed for
@@ -475,7 +474,7 @@ impl Target {
     /// An AWS SigV4 presigned URL signs `host` as part of the canonical
     /// request, so a signature minted for `s3q.ait.dtu.dk:9000` is rejected
     /// outright when the request arrives claiming `s3q.ait.dtu.dk` —
-    /// `SignatureDoesNotMatch`, on a URL that is perfectly valid and that curl
+    /// `SignatureDoesNotMatch`, on a URL that is perfectly valid and that other clients
     /// fetches from the same machine a second later. Any object store on a
     /// non-default port was unreachable because of this.
     ///

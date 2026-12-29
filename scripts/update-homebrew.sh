@@ -37,7 +37,7 @@ fi
 # Update ${TAP_DIR}/Formula/hydra-cli.rb
 cat > "${TAP_DIR}/Formula/hydra-cli.rb" <<EOF
 class HydraCli < Formula
-  desc "Transfer files with curl's options, large ones over many connections"
+  desc "Transfer files over many connections and mirrors at once"
   homepage "https://github.com/Sensifai-BV/hydra"
   url "https://github.com/Sensifai-BV/hydra/archive/refs/tags/${TAG}.tar.gz"
   sha256 "${FORMULA_SHA}"

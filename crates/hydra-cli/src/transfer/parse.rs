@@ -1,9 +1,9 @@
-//! curl's command-line grammar.
+//! The command-line grammar.
 //!
 //! Short letters cluster (`-sSLo file`), a value may be glued to its letter
 //! (`-ofile`), long names are exact, `--no-NAME` turns a switch off, a repeated
 //! single-valued option takes its last value, and `--next` starts a fresh set
-//! of options. `--NAME=value` is accepted as well, which curl refuses.
+//! of options. `--NAME=value` is accepted as well.
 
 use super::table::{self, Class, Kind, Opt};
 use std::collections::HashMap;
@@ -176,16 +176,16 @@ fn default_config() -> Option<PathBuf> {
             .map(PathBuf::from)
     };
     let mut tries = Vec::new();
-    if let Some(d) = var("CURL_HOME") {
-        tries.push(d.join(".curlrc"));
+    if let Some(d) = var("HYDRA_HOME") {
+        tries.push(d.join(".hydrarc"));
     }
     if let Some(d) = var("XDG_CONFIG_HOME") {
-        tries.push(d.join("curlrc"));
-        tries.push(d.join(".curlrc"));
+        tries.push(d.join("hydrarc"));
+        tries.push(d.join(".hydrarc"));
     }
     if let Some(d) = var("HOME").or_else(|| var("USERPROFILE")) {
-        tries.push(d.join(".curlrc"));
-        tries.push(d.join("_curlrc"));
+        tries.push(d.join(".hydrarc"));
+        tries.push(d.join("_hydrarc"));
     }
     tries.into_iter().find(|p| p.is_file())
 }
@@ -195,7 +195,7 @@ fn bad(shown: &str, why: &str) -> String {
 }
 
 impl Parsed {
-    /// Whether this run only prints something; curl reads no further then.
+    /// Whether this run only prints something; nothing further is read then.
     fn informs(&self) -> bool {
         self.help.is_some() || self.version || self.manual
     }
@@ -567,7 +567,7 @@ fn check_number(opt: &Opt, value: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// `500k`, `2M`, `1G`; a trailing `b` is allowed as curl allows it.
+/// `500k`, `2M`, `1G`; a trailing `b` is allowed.
 pub fn size(value: &str) -> Option<u64> {
     let v = value.strip_suffix(['b', 'B']).unwrap_or(value);
     v.starts_with(|c: char| c.is_ascii_digit())
@@ -598,14 +598,14 @@ pub fn urlencode(raw: &[u8]) -> String {
     out
 }
 
-/// curl's `content`, `=content`, `name=content`, `@file` and `name@file` forms.
+/// The `content`, `=content`, `name=content`, `@file` and `name@file` forms.
 fn urlencode_arg(spec: &str) -> Result<String, String> {
     let (name, body) = match spec.find(['=', '@']) {
         Some(i) if spec.as_bytes()[i] == b'=' => (&spec[..i], spec.as_bytes()[i + 1..].to_vec()),
         Some(i) => (&spec[..i], read_input(&spec[i + 1..])?),
         None => ("", spec.as_bytes().to_vec()),
     };
-    // curl writes a space the way forms do here, and only here.
+    // A space is written the way forms do here, and only here.
     let body = urlencode(&body).replace("%20", "+");
     Ok(if name.is_empty() {
         body
@@ -750,7 +750,7 @@ mod tests {
     }
 
     #[test]
-    fn usage_errors_read_like_curls() {
+    fn usage_errors_name_the_option() {
         assert_eq!(refusal("--bogus"), "option --bogus: is unknown");
         assert_eq!(refusal("--silen"), "option --silen: is unknown");
         assert_eq!(refusal("-?"), "option -?: is unknown");

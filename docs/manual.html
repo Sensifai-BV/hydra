@@ -29,7 +29,7 @@
 <div class="doc"><nav class="side" aria-label="Contents"><p>On this page</p><ul><li><a href="#NAME">Name</a></li>
 <li><a href="#SYNOPSIS">Synopsis</a></li>
 <li><a href="#DESCRIPTION">Description</a></li>
-<li><a href="#CURL_OPTIONS">Curl options</a></li>
+<li><a href="#OPTIONS">Options</a></li>
 <li><a href="#PARALLEL_DOWNLOAD_OPTIONS">Parallel download options</a></li>
 <li><a href="#TOOLS">Tools</a></li>
 <li><a href="#WGET">Wget</a></li>
@@ -47,8 +47,7 @@
 <li><a href="#COPYRIGHT">Copyright</a></li></ul></nav><main><h1>hydra(1)</h1>
 <section class="Sh">
 <h2 class="Sh" id="NAME">Name</h2>
-<p class="Pp">hydra, hya - transfer files with curl's options, large ones in
-    parallel</p>
+<p class="Pp">hydra, hya - transfer files, large ones in parallel</p>
 </section>
 <section class="Sh">
 <h2 class="Sh" id="SYNOPSIS">Synopsis</h2>
@@ -60,17 +59,15 @@
 </section>
 <section class="Sh">
 <h2 class="Sh" id="DESCRIPTION">Description</h2>
-<p class="Pp"><b>hydra</b> takes the command line of <b>curl</b>(1): the same
-    option names, the same letters, the same meanings, the same output and the
-    same exit codes. Without <b>-o</b> or <b>-O</b> the body goes to standard
-    output; progress and messages go to standard error.</p>
+<p class="Pp"><b>hydra</b> transfers files from and to servers. Without
+    <b>-o</b> or <b>-O</b> the body goes to standard output; progress and
+    messages go to standard error.</p>
 <p class="Pp">What differs is how a large download is fetched. When a plain
     <b>GET</b> is saved to a file, the object is 1 MiB or larger and the server
     answers <b>Accept-Ranges: bytes</b>, <b>hydra</b> opens more connections and
     divides the object among them. The division is never final: work left on a
     slow connection is given to a fast one while both run. If the server refuses
-    the extra requests, the first response is read to its end as <b>curl</b>
-    would.</p>
+    the extra requests, the first response is read to its end.</p>
 <p class="Pp">Several URLs are several files. With <b>--mirrors</b> they are
     copies of one object, and ranges are taken from all of them; a source that
     disagrees about size or validator is dropped, with the reason printed.</p>
@@ -78,12 +75,11 @@
   <b>file</b>.</p>
 </section>
 <section class="Sh">
-<h2 class="Sh" id="CURL_OPTIONS">Curl options</h2>
-<p class="Pp">Options are read as <b>curl</b> reads them: a value may be
-    attached (<b>-ofile</b>) or follow, letters combine (<b>-sSL</b>),
-    <b>--no-</b><i>name</i> turns a switch off, the last value given wins,
-    <b>--next</b> starts a new set, and <i>~/.curlrc</i> is read unless
-    <b>-q</b> comes first.</p>
+<h2 class="Sh" id="OPTIONS">Options</h2>
+<p class="Pp">A value may be attached to its letter (<b>-ofile</b>) or follow,
+    letters combine (<b>-sSL</b>), <b>--no-</b><i>name</i> turns a switch off,
+    the last value given wins, <b>--next</b> starts a new set, and
+    <i>~/.hydrarc</i> is read unless <b>-q</b> comes first.</p>
 <dl class="Bl-tag">
   <dt id="anyauth"><b>--anyauth</b></dt>
   <dd>Pick any authentication method.</dd>
@@ -153,7 +149,7 @@
   <dt id="digest"><b>--digest</b></dt>
   <dd>HTTP Digest Authentication.</dd>
   <dt id="q"><b>-q</b>, <b>--disable</b></dt>
-  <dd>Disable .curlrc.</dd>
+  <dd>Disable .hydrarc.</dd>
   <dt id="disable-eprt"><b>--disable-eprt</b></dt>
   <dd>Inhibit using EPRT or LPRT.</dd>
   <dt id="disable-epsv"><b>--disable-epsv</b></dt>
@@ -671,8 +667,8 @@
     <b>--dns-ipv4-addr</b>, <b>--dns-ipv6-addr</b>, <b>--dns-servers</b>,
     <b>--doh-url</b>, <b>--engine</b>, <b>--hsts</b>,
     <b>--http2-prior-knowledge</b>, <b>--http3-only</b>, <b>--ipfs-gateway</b>,
-    <b>--krb</b>, <b>--libcurl</b>, <b>--negotiate</b>, <b>--ntlm</b>,
-    <b>--ntlm-wb</b>, <b>--pass</b>, <b>--preproxy</b>, <b>--proxy-digest</b>,
+    <b>--krb</b>, <b>--negotiate</b>, <b>--ntlm</b>, <b>--ntlm-wb</b>,
+    <b>--pass</b>, <b>--preproxy</b>, <b>--proxy-digest</b>,
     <b>--proxy-negotiate</b>, <b>--proxy-ntlm</b>, <b>--socks5-gssapi</b>,
     <b>--tls13-ciphers</b>, <b>--tlsauthtype</b>, <b>--tlspassword</b>,
     <b>--tlsuser</b>, <b>--xattr</b>.</p>
@@ -748,7 +744,7 @@
   <dd>Do not follow a metalink answer.</dd>
   <dt id="compat"><b>--compat</b>
     <i>&lt;dialect&gt;</i></dt>
-  <dd>Read the command line as curl or wget.</dd>
+  <dd>Read the command line as wget does.</dd>
 </dl>
 </section>
 <section class="Sh">
@@ -781,13 +777,12 @@
   <dd>Shell completion. See <b>hydra-completions</b>(1).</dd>
   <dt id="hydra~8"><b>hydra
     compat-link</b></dt>
-  <dd>Install <b>wget</b> and <b>curl</b> links to this program, and report
-      whether typing the name reaches it. <b>--dir</b> <i>DIR</i> chooses the
-      folder, by default the one that holds <b>hydra</b>. <b>--name</b>
-      <i>NAME</i> chooses the names and can be repeated; <b>hydra-wget</b> and
-      <b>hydra-curl</b> leave the real programs alone. An existing file is only
-      replaced with <b>--force</b>, and <b>--dry-run</b> shows what would be
-      done.</dd>
+  <dd>Install a <b>wget</b> link to this program, and report whether typing the
+      name reaches it. <b>--dir</b> <i>DIR</i> chooses the folder, by default
+      the one that holds <b>hydra</b>. <b>--name</b> <i>NAME</i> chooses the
+      names and can be repeated; <b>hydra-wget</b> leaves the real program
+      alone. An existing file is only replaced with <b>--force</b>, and
+      <b>--dry-run</b> shows what would be done.</dd>
 </dl>
 <p class="Pp">A tool name is only read as one when it is the first argument. To
     fetch from a host of that name, write <b>http://formats/</b>.</p>
@@ -988,7 +983,7 @@ format_conflict   payload vs. name vs. Content-Type disagreement</pre>
 </section>
 <section class="Sh">
 <h2 class="Sh" id="EXIT_STATUS">Exit status</h2>
-<p class="Pp">The codes are those of <b>curl</b>(1). The common ones:</p>
+<p class="Pp">The common codes:</p>
 <dl class="Bl-tag">
   <dt><b>0</b></dt>
   <dd>Everything asked for was transferred, and any checksum matched.</dd>
@@ -1025,9 +1020,9 @@ format_conflict   payload vs. name vs. Content-Type disagreement</pre>
       in lower case only, the others in either.</dd>
   <dt id="NO_PROXY"><b>NO_PROXY</b></dt>
   <dd>Hosts, or host suffixes, reached directly; <b>*</b> is every host.</dd>
-  <dt id="CURL_HOME"><b>CURL_HOME</b>,
+  <dt id="HYDRA_HOME"><b>HYDRA_HOME</b>,
     <b>XDG_CONFIG_HOME</b>, <b>HOME</b></dt>
-  <dd>Where <i>.curlrc</i> is looked for.</dd>
+  <dd>Where <i>.hydrarc</i> is looked for.</dd>
   <dt id="HYDRA_RULES"><b>HYDRA_RULES</b></dt>
   <dd><b>released</b> selects the scheduling rules of release 1.2; the default
       is the current set. Meant for measurements.</dd>
@@ -1041,8 +1036,8 @@ format_conflict   payload vs. name vs. Content-Type disagreement</pre>
       ranges already written and the URL. The validator is compared before a
       byte is reused, because continuing after the object changed would splice
       two versions. Removed on success.</dd>
-  <dt><i>~/.curlrc</i></dt>
-  <dd>Default options, in the format of <b>curl</b>(1).</dd>
+  <dt><i>~/.hydrarc</i></dt>
+  <dd>Default options, one on each line, with or without the dashes.</dd>
   <dt><i>$XDG_STATE_HOME/hydra/queue.json</i></dt>
   <dd>Queue of <b>hydra-interactive</b>(1).</dd>
 </dl>
@@ -1104,15 +1099,14 @@ format_conflict   payload vs. name vs. Content-Type disagreement</pre>
 </section>
 <section class="Sh">
 <h2 class="Sh" id="SEE_ALSO">See also</h2>
-<p class="Pp"><b>curl</b>(1), <b>wget</b>(1), <b>hydra-interactive</b>(1),
+<p class="Pp"><b>wget</b>(1), <b>hydra-interactive</b>(1),
     <b>hydra-checksum</b>(1), <b>hydra-parity</b>(1), <b>hydra-formats</b>(1),
     <b>hydra-bench</b>(1), <b>hydra-completions</b>(1)</p>
 </section>
 <section class="Sh">
 <h2 class="Sh" id="BUGS">Bugs</h2>
 <p class="Pp">HTTP/2 and HTTP/3 are not spoken: <b>--http2</b> and
-    <b>--http3</b> are accepted and HTTP/1.1 is used, as <b>curl</b> does when
-    the server offers nothing newer.</p>
+    <b>--http3</b> are accepted and HTTP/1.1 is used.</p>
 </section>
 <section class="Sh">
 <h2 class="Sh" id="COPYRIGHT">Copyright</h2>

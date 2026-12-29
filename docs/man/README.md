@@ -52,5 +52,5 @@ packaging scripts glob `docs/man/*.1` and pick it up automatically.
 ## Keeping them honest
 
 The pages document **observed** behaviour: run the binary before describing
-what it does. A test in `crates/hydra-cli/tests/curl_cli.rs` fails when an
+what it does. A test in `crates/hydra-cli/tests/transfer_cli.rs` fails when an
 option listed by `hydra --help all` is missing from `hydra.1`.

@@ -10,7 +10,7 @@
 # feature the build machine had. Built on a modern developer laptop and copied
 # to an older server or an Intel Mac, it does not run slowly — it dies with
 # SIGILL on the first instruction the target lacks. hydra is meant to be
-# distributed and to work as a drop-in for wget/curl, which run everywhere, so
+# distributed and to work as a drop-in for wget, which run everywhere, so
 # the DEFAULT build must assume the base x86-64 / aarch64 ISA.
 #
 # Nothing is given up by that. The genuinely hot code is vectorized at RUNTIME,

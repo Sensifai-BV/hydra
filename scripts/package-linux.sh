@@ -47,7 +47,7 @@ if [ "$VERSION" != "$RPM_VERSION" ]; then
   RPM_RELEASE="0.${VERSION#*-}"
   RPM_RELEASE="${RPM_RELEASE//-/.}"
 fi
-SUMMARY="Transfer files with curl's options, large ones over many connections"
+SUMMARY="Transfer files over many connections and mirrors at once"
 OUT="$REPO/target/dist"
 mkdir -p "$OUT"
 
@@ -92,7 +92,7 @@ EOF
     cat <<EOF
 Installed-Size: $(du -ks "$ROOT" | cut -f1)
 Description: $SUMMARY
- hydra takes curl's command line and sends curl's requests. A large file is
+ hydra downloads and uploads over HTTP, HTTPS and FTP. A large file is
  fetched over several connections, and from several mirrors at once when more
  than one URL is given; work left on a slow connection moves to a fast one.
  .
@@ -126,7 +126,7 @@ Conflicts: hydra
 Conflicts: hydra-download-manager
 
 %description
-hydra takes curl's command line and sends curl's requests. A large file is
+hydra downloads and uploads over HTTP, HTTPS and FTP. A large file is
 fetched over several connections, and from several mirrors at once when more
 than one URL is given; work left on a slow connection moves to a fast one.
 

@@ -3,7 +3,7 @@
 pkgname=hydra-cli-bin
 pkgver=0.0.0 # set by scripts/update-aur.sh
 pkgrel=1
-pkgdesc="Transfer files with curl's options, large ones over many connections (precompiled static binary)"
+pkgdesc="Transfer files over many connections and mirrors at once (precompiled static binary)"
 arch=('x86_64' 'aarch64')
 url="https://github.com/Sensifai-BV/hydra"
 license=('GPL-3.0-or-later')
