@@ -165,7 +165,7 @@ The [manual](manual.html#EXIT_STATUS) has more of them.
 
 ## The queue
 
-`hydra interactive` opens a full-screen queue where you can add, pause, resume and reorder downloads. It is saved between runs.
+`hydra interactive` opens a full-screen queue where you can add, pause, resume and reorder downloads. Each file shows its size as soon as you add it. The queue is saved between runs.
 
 ```bash
 hydra interactive

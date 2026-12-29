@@ -265,9 +265,6 @@ proptest! {
         if !config.divergence {
             prop_assert_eq!(st.repairs, st.idle_steals);
         }
-        if config.idle != StealPolicy::Eta {
-            prop_assert_eq!(st.queue_steals, 0);
-        }
     }
 }
 

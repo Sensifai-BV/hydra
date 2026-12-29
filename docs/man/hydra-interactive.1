@@ -15,6 +15,9 @@ Runs a full-screen queue manager, or \(em with
 \(em works the same queue with no screen and one log line per event.
 .PP
 Any URLs on the command line are enqueued at startup.
+The size of every waiting file is looked up as soon as it is added; it reads
+.B ?
+when the server does not give one.
 The queue persists across sessions in a state file, so a later invocation
 reattaches to it.
 .PP
