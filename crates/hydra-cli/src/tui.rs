@@ -807,6 +807,54 @@ fn job_for(
     }
 }
 
+/// Sizes of items that are not transferring yet, asked for without a body.
+///
+/// Each item is asked once per session: a server that would not say is asked
+/// again by the transfer itself.
+#[derive(Default)]
+struct SizeLookups {
+    asked: std::collections::HashSet<u64>,
+    running: tokio::task::JoinSet<(u64, crate::download::Outcome)>,
+}
+
+impl SizeLookups {
+    /// A long batch file must not open a connection per line at once.
+    const AT_ONCE: usize = 4;
+
+    fn step(&mut self, q: &mut Queue, template: &crate::download::Job) {
+        while let Some(done) = self.running.try_join_next() {
+            if let Ok((id, out)) = done {
+                if out.ok && out.size > 0 {
+                    q.learn_size(id, out.size);
+                }
+            }
+        }
+        for item in &q.items {
+            if self.running.len() >= Self::AT_ONCE {
+                break;
+            }
+            let waiting = matches!(item.state, State::Queued | State::Paused);
+            if waiting && item.size.is_none() && self.asked.insert(item.id) {
+                let id = item.id;
+                let job = lookup_job(item, template);
+                self.running
+                    .spawn(async move { (id, crate::download::run(job).await) });
+            }
+        }
+    }
+}
+
+fn lookup_job(item: &crate::queue::Item, template: &crate::download::Job) -> crate::download::Job {
+    crate::download::Job {
+        spider: true,
+        no_save: true,
+        create_dirs: false,
+        resume: false,
+        server_response: false,
+        ..job_for(item, None, template, None)
+    }
+}
+
 async fn run_interactive(
     queue_path: PathBuf,
     initial: Vec<String>,
@@ -835,6 +883,7 @@ async fn run_interactive(
     > = std::collections::HashMap::new();
     let mut stops: std::collections::HashMap<u64, Arc<AtomicBool>> =
         std::collections::HashMap::new();
+    let mut sizes = SizeLookups::default();
 
     loop {
         // ---- start whatever may start ----
@@ -856,6 +905,8 @@ async fn run_interactive(
                 ))),
             );
         }
+
+        sizes.step(&mut q, template);
 
         // ---- reap finished transfers ----
         let finished: Vec<u64> = running
@@ -1087,6 +1138,105 @@ mod tests {
         q.add(vec!["http://a/one.iso".into()], "one.iso".into());
         q.add(vec!["http://a/two.zip".into()], "two.zip".into());
         q
+    }
+
+    /// Answers every request with `size` as the length and no body, and keeps
+    /// the method of each.
+    async fn sized_origin(size: u64) -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = seen.clone();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = l.accept().await {
+                let log = log.clone();
+                tokio::spawn(async move {
+                    let mut head = Vec::new();
+                    while !head.ends_with(b"\r\n\r\n") {
+                        match s.read_u8().await {
+                            Ok(b) => head.push(b),
+                            Err(_) => return,
+                        }
+                    }
+                    let line = String::from_utf8_lossy(&head);
+                    let method = line.split(' ').next().unwrap_or("").to_string();
+                    log.lock().unwrap().push(method);
+                    let answer = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {size}\r\n\
+                         Accept-Ranges: bytes\r\nConnection: close\r\n\r\n"
+                    );
+                    let _ = s.write_all(answer.as_bytes()).await;
+                });
+            }
+        });
+        (port, seen)
+    }
+
+    fn quiet_template() -> crate::download::Job {
+        crate::download::Job {
+            no_proxy: true,
+            ..crate::download::default_job()
+        }
+    }
+
+    async fn settle(sizes: &mut SizeLookups, q: &mut Queue) {
+        let template = quiet_template();
+        tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                sizes.step(q, &template);
+                assert!(sizes.running.len() <= SizeLookups::AT_ONCE);
+                if sizes.running.is_empty() {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("lookups must finish");
+    }
+
+    #[tokio::test]
+    async fn waiting_items_show_their_size_before_they_start() {
+        let (port, seen) = sized_origin(5 << 20).await;
+        let dir = std::env::temp_dir().join(format!("hydra_sizes_{}", std::process::id()));
+        let mut q = Queue::new(1);
+        for n in 0..10 {
+            q.add(
+                vec![format!("http://127.0.0.1:{port}/{n}.iso")],
+                dir.join(format!("{n}.iso")),
+            );
+        }
+        q.mark_running(1);
+        q.pause(2);
+
+        let mut sizes = SizeLookups::default();
+        settle(&mut sizes, &mut q).await;
+        settle(&mut sizes, &mut q).await;
+
+        assert_eq!(q.get(1).unwrap().size, None, "the transfer reports its own");
+        assert!(q.items[1..].iter().all(|i| i.size == Some(5 << 20)));
+        assert_eq!(*seen.lock().unwrap(), ["HEAD"; 9]);
+        assert!(!dir.exists(), "asking for a size must not touch the disk");
+        let shown = Ui::new().render(&q, 120, 40);
+        assert_eq!(shown.matches("/5.00 MiB").count(), 9, "{shown}");
+    }
+
+    #[tokio::test]
+    async fn an_unanswered_size_stays_unknown_and_is_not_asked_again() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        drop(l);
+        let mut q = Queue::new(1);
+        let id = q.add(vec![format!("http://127.0.0.1:{port}/gone")], "gone".into());
+        let mut sizes = SizeLookups::default();
+        settle(&mut sizes, &mut q).await;
+        let item = q.get(id).unwrap();
+        assert_eq!((item.size, item.state), (None, State::Queued));
+        assert!(item.error.is_none(), "only the transfer may fail an item");
+
+        sizes.step(&mut q, &quiet_template());
+        assert!(sizes.running.is_empty());
     }
 
     #[test]

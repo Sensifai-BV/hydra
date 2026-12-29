@@ -190,6 +190,14 @@ impl Queue {
         }
     }
 
+    /// Record a size learned before the transfer. What a transfer reported is
+    /// newer and stays.
+    pub fn learn_size(&mut self, id: u64, size: u64) {
+        if let Some(i) = self.get_mut(id) {
+            i.size.get_or_insert(size);
+        }
+    }
+
     pub fn finish(&mut self, id: u64, sha: Option<String>, category: Option<String>) {
         if let Some(i) = self.items.iter_mut().find(|i| i.id == id) {
             i.owner_pid = None;
@@ -664,6 +672,18 @@ mod tests {
             q.finish(id, None, None);
         }
         assert!(q.is_idle());
+    }
+
+    #[test]
+    fn a_learned_size_never_replaces_a_reported_one() {
+        let mut q = Queue::new(1);
+        let id = q.add(vec!["http://h/a".into()], "a".into());
+        q.learn_size(id, 10);
+        assert_eq!(q.get(id).unwrap().fraction(), Some(0.0));
+        q.progress(id, 5, Some(20), 0.0);
+        q.learn_size(id, 10);
+        assert_eq!(q.get(id).unwrap().size, Some(20));
+        q.learn_size(99, 10);
     }
 
     #[test]
