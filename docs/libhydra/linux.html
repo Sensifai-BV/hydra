@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linux: libhydra | Hydra</title>
+<meta name="description" content="Link libhydra on Linux: glibc, musl, pkg-config and CMake.">
+<link rel="canonical" href="https://hydra.sensifai.com/libhydra/linux.html">
+<meta property="og:title" content="Linux: libhydra">
+<meta property="og:description" content="Link libhydra on Linux: glibc, musl, pkg-config and CMake.">
+<meta property="og:url" content="https://hydra.sensifai.com/libhydra/linux.html">
+<meta property="og:image" content="https://hydra.sensifai.com/logo.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Hydra">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101211">
+<link rel="icon" type="image/png" href="../logo-64.png">
+<script>try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header>
+<a class="brand" href=".././"><img src="../logo-64.png" alt="" width="28" height="28">Hydra</a>
+<nav aria-label="Main"><a href="../install.html">Install</a><a href="../features.html">Features</a><a href="../cli.html">CLI</a><a href="../libhydra/" aria-current="page">libhydra</a><a class="github" href="https://github.com/Sensifai-BV/hydra">GitHub<span class="stars" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .9l2.2 4.5 4.9.7-3.5 3.5.8 4.9L8 12.2l-4.4 2.3.8-4.9L.9 6.1l4.9-.7z"/></svg><b></b></span></a><button class="theme" type="button" aria-label="Dark theme"><svg viewBox="0 0 24 24" aria-hidden="true"><mask id="crescent"><rect width="24" height="24" fill="#fff" stroke="none"/><circle class="shade" cx="17" cy="7" r="7" fill="#000"/></mask><circle class="disc" cx="12" cy="12" r="5" mask="url(#crescent)"/><path class="rays" d="M12 1.5v2M12 20.5v2M1.5 12h2M20.5 12h2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M4.6 19.4L6 18M18 6l1.4-1.4"/></svg></button></nav>
+</header>
+<div id="content">
+<div class="doc"><nav class="side" aria-label="Contents"><p>Guides</p><ul><li><a href="index.html">Getting started</a></li><li><a href="usage.html">Using the engine</a></li><li><a href="recipes.html">Recipes</a></li><li><a href="reference.html">Reference</a></li><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="bindings.html">Language bindings</a></li><li><a href="abi.html">ABI specification</a></li><li><a href="linux.html" aria-current="page">Linux</a></li><li><a href="macos.html">macOS</a></li><li><a href="windows.html">Windows</a></li><li><a href="android.html">Android</a></li><li><a href="ios.html">iOS</a></li><li><a href="other-platforms.html">Other platforms</a></li></ul><p>On this page</p><ul><li><a href="#which-archive">Which archive</a></li>
+<li><a href="#linking">Linking</a></li>
+<li><a href="#certificates">Certificates</a></li>
+<li><a href="#containers">Containers</a></li>
+<li><a href="#services">Services</a></li></ul></nav><main><h1 id="libhydra-on-linux">libhydra on Linux</h1>
+<p><a href="index.html#build-and-run-it">Getting started</a> has the basic commands. This page has what is special on Linux.</p>
+<h2 id="which-archive">Which archive</h2>
+<table>
+<thead>
+<tr>
+<th>Archive</th>
+<th>Use it for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>libhydra-&lt;v&gt;-x86_64-unknown-linux-gnu</code></td>
+<td>Common x86-64 distributions</td>
+</tr>
+<tr>
+<td><code>libhydra-&lt;v&gt;-aarch64-unknown-linux-gnu</code></td>
+<td>64-bit ARM servers and boards</td>
+</tr>
+<tr>
+<td><code>libhydra-&lt;v&gt;-armv7-unknown-linux-gnueabihf</code></td>
+<td>32-bit ARM with hardware float</td>
+</tr>
+<tr>
+<td><code>libhydra-&lt;v&gt;-x86_64-unknown-linux-musl</code></td>
+<td>Alpine, and programs that must not depend on the system’s glibc</td>
+</tr>
+<tr>
+<td><code>libhydra-&lt;v&gt;-aarch64-unknown-linux-musl</code></td>
+<td>The same on 64-bit ARM</td>
+</tr>
+</tbody>
+</table>
+<p>A program that uses a glibc archive does not start on a system with an older glibc than the one it was built with. Use musl if you do not know the target system.</p>
+<h2 id="linking">Linking</h2>
+<p>The static library needs a few system libraries. The file <code>native-static-libs.txt</code> in the archive lists them:</p>
+<pre class="sourceCode bash"><code class="sourceCode bash"><span class="fu">cc</span> <span class="at">-std</span><span class="op">=</span>c11 <span class="at">-I</span> include myapp.c lib/libhydra.a <span class="dt">\</span>
+   <span class="va">$(</span><span class="fu">grep</span> <span class="st">&#39;^-&#39;</span> native-static-libs.txt<span class="va">)</span> <span class="at">-o</span> myapp</code></pre>
+<p>With pkg-config, after you copy the files to <code>/usr/local</code>:</p>
+<pre class="sourceCode bash"><code class="sourceCode bash"><span class="fu">sudo</span> cp include/hydra.h /usr/local/include/
+<span class="fu">sudo</span> cp lib/libhydra.a lib/libhydra.so /usr/local/lib/
+<span class="fu">sudo</span> mkdir <span class="at">-p</span> /usr/local/lib/pkgconfig
+<span class="fu">sudo</span> cp lib/pkgconfig/hydra.pc /usr/local/lib/pkgconfig/
+<span class="fu">sudo</span> ldconfig
+
+<span class="fu">cc</span> myapp.c <span class="va">$(</span><span class="ex">pkg-config</span> <span class="at">--cflags</span> <span class="at">--libs</span> hydra<span class="va">)</span> <span class="at">-o</span> myapp</code></pre>
+<p>This uses the shared library. <code>--static</code> adds the system libraries, but the linker still takes <code>libhydra.so</code> when it is in the same folder. For a static program, name <code>libhydra.a</code> as above, or do not copy <code>libhydra.so</code>.</p>
+<h3 id="cmake">CMake</h3>
+<p>Unpack the archive as <code>libhydra/</code> next to your <code>CMakeLists.txt</code>:</p>
+<pre class="sourceCode cmake"><code class="sourceCode cmake"><span class="kw">cmake_minimum_required</span>(<span class="ot">VERSION</span> <span class="dt">3.16</span>)
+<span class="kw">project</span>(myapp <span class="ot">C</span>)
+
+<span class="kw">add_library</span>(<span class="bn">hydra</span> <span class="ot">STATIC</span> <span class="ot">IMPORTED</span>)
+<span class="kw">set_target_properties</span>(<span class="bn">hydra</span> <span class="ot">PROPERTIES</span>
+    <span class="ot">IMPORTED_LOCATION</span> <span class="st">&quot;</span><span class="dv">${CMAKE_SOURCE_DIR}</span><span class="st">/libhydra/lib/libhydra.a&quot;</span>
+    <span class="ot">INTERFACE_INCLUDE_DIRECTORIES</span> <span class="st">&quot;</span><span class="dv">${CMAKE_SOURCE_DIR}</span><span class="st">/libhydra/include&quot;</span>)
+
+<span class="co"># The system libraries are different for glibc, musl and macOS.</span>
+<span class="kw">file</span>(<span class="ot">STRINGS</span> <span class="st">&quot;</span><span class="dv">${CMAKE_SOURCE_DIR}</span><span class="st">/libhydra/native-static-libs.txt&quot;</span> libs
+     <span class="ot">REGEX</span> <span class="st">&quot;^-&quot;</span>)
+<span class="kw">separate_arguments</span>(libs <span class="ot">UNIX_COMMAND</span> <span class="st">&quot;</span><span class="dv">${libs}</span><span class="st">&quot;</span>)
+
+<span class="kw">add_executable</span>(<span class="bn">myapp</span> main.c)
+<span class="kw">target_link_libraries</span>(<span class="bn">myapp</span> <span class="ot">PRIVATE</span> hydra <span class="dv">${libs}</span>)</code></pre>
+<p>This works on macOS too.</p>
+<h3 id="shared-library">Shared library</h3>
+<p>The program must find <code>libhydra.so</code> when it starts. Set a variable, or write the folder into the program:</p>
+<pre class="sourceCode bash"><code class="sourceCode bash"><span class="va">LD_LIBRARY_PATH</span><span class="op">=</span><span class="va">$PWD</span>/libhydra/lib <span class="ex">./myapp</span>
+
+<span class="fu">cc</span> myapp.c <span class="at">-Ilibhydra</span>/include <span class="at">-Llibhydra</span>/lib <span class="at">-lhydra</span> <span class="dt">\</span>
+   <span class="at">-Wl,-rpath,</span><span class="st">&#39;$ORIGIN/../lib&#39;</span> <span class="at">-o</span> myapp</code></pre>
+<h2 id="certificates">Certificates</h2>
+<p>Hydra has its own copy of the Mozilla certificate list. It does not read <code>/etc/ssl/certs</code> and does not use OpenSSL.</p>
+<ul>
+<li>It works in a container without a certificate package.</li>
+<li>A private CA that you added to the system is <strong>not</strong> trusted, and you cannot add one. For a test you can set <code>allow_insecure_tls</code>, which turns the check off.</li>
+</ul>
+<h2 id="containers">Containers</h2>
+<p>With the musl archive you can build an image that has only your program:</p>
+<pre class="sourceCode dockerfile"><code class="sourceCode dockerfile"><span class="kw">FROM</span> alpine:3 <span class="kw">AS</span> build
+<span class="kw">RUN</span> <span class="ex">apk</span> add <span class="at">--no-cache</span> gcc musl-dev
+<span class="kw">COPY</span> libhydra /libhydra
+<span class="kw">COPY</span> myapp.c .
+<span class="kw">RUN</span> <span class="fu">cc</span> <span class="at">-static</span> <span class="at">-std</span><span class="op">=</span>c11 <span class="at">-I</span>/libhydra/include myapp.c /libhydra/lib/libhydra.a <span class="dt">\</span>
+      <span class="va">$(</span><span class="fu">grep</span> <span class="st">&#39;^-&#39;</span> /libhydra/native-static-libs.txt<span class="va">)</span> <span class="at">-o</span> /myapp
+
+<span class="kw">FROM</span> scratch
+<span class="kw">COPY</span> <span class="op">--from=build</span> /myapp /myapp
+<span class="kw">VOLUME</span> /data
+<span class="kw">ENTRYPOINT</span> [<span class="st">&quot;/myapp&quot;</span>]</code></pre>
+<p>Names are looked up with <code>/etc/resolv.conf</code> and <code>/etc/hosts</code>. Docker adds both. Another runtime may not, and then no host name resolves.</p>
+<h2 id="services">Services</h2>
+<ul>
+<li>Create one engine at the start and keep it.</li>
+<li>Set <code>state_path</code> to a file under <code>StateDirectory=</code>.</li>
+<li>On <code>SIGTERM</code>, set a flag. In your main code, call <code>hydra_engine_shutdown</code>, which also saves the state. Do not call hydra inside the signal handler.</li>
+<li>Each connection is one socket. The most is <code>max_jobs</code> × <code>max_connections</code>, 32 by default. If you raise them a lot, raise <code>LimitNOFILE</code> too.</li>
+</ul>
+</main></div>
+</div>
+<footer>
+<p>Powered by <a href="https://sensifai.com">Sensifai</a></p>
+<ul>
+<li><a href="../manual.html">Manual</a></li>
+<li><a href="https://github.com/Sensifai-BV/hydra/releases">Releases</a></li>
+<li><a href="https://github.com/Sensifai-BV/hydra/issues">Report a bug</a></li>
+<li><a href="https://github.com/Sensifai-BV/hydra/blob/main/LICENSING.md">License</a></li>
+<li><a href="../privacy.html">Privacy</a></li>
+</ul>
+</footer>
+</body>
+</html>

@@ -7,7 +7,7 @@
 
 use crate::progress::{ConnView, Counters, Progress};
 use crate::url::{ProxyPolicy, Sidecar, Url};
-use hya_core::{detect_format, Category, Scheduler, Source};
+use hya_core::{detect_format, Category, RuleSet, Scheduler, Source};
 use hya_net::cookies::CookieJar;
 use hya_net::polite::{Politeness, RateLimiter};
 use hya_net::{fetch_range_retry, probe_resilient, SparseSink, Target, TlsCapableConnector};
@@ -107,7 +107,6 @@ pub struct ConnLine {
 #[derive(Clone)]
 pub struct Job {
     pub force_stream: bool,
-    pub plugin_options: Option<crate::plugins::Options>,
     /// Where to send live progress, and the id to tag it with.
     pub ticks: Option<(u64, tokio::sync::mpsc::UnboundedSender<Tick>)>,
     pub urls: Vec<String>,
@@ -164,6 +163,13 @@ pub struct Job {
     pub server_response: bool,
     /// Retrieve only this byte range.
     pub range: Option<RangeSpec>,
+    /// Keep this many bytes of the existing output as the object's own first
+    /// bytes, on the user's word, and fetch the rest.
+    pub continue_at: Option<u64>,
+    /// Told once the server has described the object, before the transfer.
+    pub described: Option<Arc<tokio::sync::Notify>>,
+    /// The document that named the sources, when the user did not.
+    pub listed_by: Option<crate::metalink::Origin>,
     /// Refuse an object larger than this.
     pub max_filesize: Option<u64>,
     /// Explicit proxy, overriding the environment.
@@ -369,10 +375,444 @@ pub struct Outcome {
     pub format_conflict: Option<String>,
     /// Short human label for the format, e.g. "gzip-compressed tar".
     pub format_label: Option<String>,
-    /// One-sentence explanation, for a CLI hint or a GUI tooltip.
+    /// One-sentence explanation, for a CLI hint.
     pub format_description: Option<String>,
     /// What the category is and what to do with it.
     pub category_description: Option<String>,
+    /// Present only when `HYDRA_STEAL_POLICY` selected a policy, so the default
+    /// document is unchanged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub steal: Option<StealReport>,
+    /// Payload bytes taken off the sockets against bytes credited to the object.
+    /// Absent on paths that do not run the range scheduler.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub io: Option<IoReport>,
+    /// Where the time before the first byte went, per source. Absent on paths
+    /// that do not run the range scheduler.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub setup: Option<SetupReport>,
+}
+
+/// What the transfer read against what the object needed.
+///
+/// `payload_bytes_read` counts response-body bytes the range fetches took off
+/// their sockets before any clamp to a shrunk range; headers, TLS records and
+/// chunk framing are not in it. `credited_bytes` is what the scheduler accepted
+/// as the object, so `wasted_bytes` is the traffic a steal or a retry cost. For a
+/// complete run from scratch it equals `payload_bytes_read - size`.
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+pub struct IoReport {
+    pub payload_bytes_read: u64,
+    pub payload_bytes_written: u64,
+    pub credited_bytes: u64,
+    pub wasted_bytes: u64,
+    pub wasted_fraction: f64,
+    /// Bytes written to the sink that were not credited: a span written twice.
+    pub duplicate_written_bytes: u64,
+    /// Bytes read and dropped without a write: past a lowered far end.
+    pub discarded_bytes: u64,
+}
+
+impl IoReport {
+    fn new(read: u64, written: u64, credited: u64) -> Self {
+        let wasted = read.saturating_sub(credited);
+        IoReport {
+            payload_bytes_read: read,
+            payload_bytes_written: written,
+            credited_bytes: credited,
+            wasted_bytes: wasted,
+            wasted_fraction: if credited > 0 {
+                wasted as f64 / credited as f64
+            } else {
+                0.0
+            },
+            duplicate_written_bytes: written.saturating_sub(credited),
+            discarded_bytes: read.saturating_sub(written),
+        }
+    }
+}
+
+/// The time before the transfer, split by source and phase.
+///
+/// `pre_transfer_s` is the wall time from the start of the invocation to the start
+/// of the transfer loop, the figure `setup_s` also reports. `first_get_issued_s` is
+/// when the first range request left, on the same clock. Per source, each phase
+/// carries its count and its first (cold), mean and maximum duration; a phase that
+/// never ran is all zeros, and a name lookup answered from the cache is counted in
+/// `dns_cache_hits` instead.
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+pub struct SetupReport {
+    pub pre_transfer_s: f64,
+    pub first_get_issued_s: Option<f64>,
+    pub sources: Vec<hya_net::telemetry::SourceSetup>,
+}
+
+impl SetupReport {
+    fn new(pre_transfer_s: f64, sources: Vec<hya_net::telemetry::SourceSetup>) -> Self {
+        let first_get_issued_s = sources
+            .iter()
+            .filter_map(|s| s.first_get_issued_s)
+            .min_by(f64::total_cmp);
+        SetupReport {
+            pre_transfer_s,
+            first_get_issued_s,
+            sources,
+        }
+    }
+}
+
+/// The steal switches a run used and what its steals did.
+///
+/// `steals` counts every range the scheduler shrank or took from a queue to hand
+/// work elsewhere, which is the true number; `requests - connections` only
+/// approximates it. `shrinks` counts the `Shrink` actions the scheduler emitted
+/// and `shrink_emitted` says whether there was any: a steal taken wholly from a
+/// victim's queued range needs none.
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+pub struct StealReport {
+    pub policy: String,
+    pub divergence: String,
+    pub profit: String,
+    pub deadband_alpha: f64,
+    pub gate: String,
+    /// The configured quantum: a byte count, or `auto`.
+    pub quantum: String,
+    /// The smallest span a steal could move on this transfer, in bytes.
+    pub quantum_bytes: u64,
+    /// Ticks at which a divergence repair paid for itself and the gate withheld it.
+    pub gated_repair_ticks: u64,
+    /// The minimum-reduction rule of the divergence repair: `off`, or its alpha.
+    pub min_reduction: String,
+    /// Ticks at which the minimum-reduction rule refused a divergence repair.
+    pub min_reduction_refusals: u64,
+    /// sched6 switches as the scheduler read them: `HYDRA_STEAL_TOPUP` (late
+    /// binding of queued steals), `HYDRA_RATE_EST`, `HYDRA_VICTIM_RATE`,
+    /// `HYDRA_IDLE_PROBE`.
+    pub late_binding: String,
+    pub rate_est: String,
+    pub victim_rate: String,
+    pub idle_probe: String,
+    /// sched7 switch `HYDRA_IDLE_VICTIM` as the scheduler read it.
+    pub idle_victim: String,
+    /// sched6: queued steals enlarged in place (no request issued).
+    pub topups: u64,
+    /// sched6: queued steals moved to another connection before being requested.
+    pub rebinds: u64,
+    /// sched6: probe steals by idle connections with a stale estimate.
+    pub probes: u64,
+    pub blind_probes: u64,
+    /// sched13 switch `HYDRA_EARLY_ISSUE` as the scheduler read it, steals
+    /// issued early on a further connection, ticks at which the gate withheld
+    /// one, and the setup time (microseconds) those issues kept hidden.
+    pub early_issue: String,
+    pub early_issues: u64,
+    pub early_waits: u64,
+    pub early_hidden_us: u64,
+    pub steals: u64,
+    pub divergence_steals: u64,
+    pub idle_steals: u64,
+    pub queue_steals: u64,
+    pub queue_only_steals: u64,
+    pub shrinks: u64,
+    pub shrink_emitted: bool,
+    pub idle: IdleReport,
+}
+
+/// Connection time spent idle with nothing unassigned to take, split by why no
+/// steal followed: the raw material for estimating idle capacity that the policy
+/// could not use (`Gamma`). `ticks` is every idle tick, including those that stole.
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+pub struct IdleReport {
+    pub ticks: u64,
+    pub no_victim_ticks: u64,
+    pub taker_blocked_ticks: u64,
+    pub declined_ticks: u64,
+    pub no_victim_s: f64,
+    pub taker_blocked_s: f64,
+    pub declined_s: f64,
+    /// Idle ticks where a steal was available and the gate withheld it.
+    pub gated_ticks: u64,
+    pub gated_s: f64,
+}
+
+/// Steal counters read by the per-tick observer; each only ever grows, so the
+/// last observation is the final value.
+#[derive(Default)]
+struct StealCounters {
+    steals: std::sync::atomic::AtomicU64,
+    idle: std::sync::atomic::AtomicU64,
+    queue: std::sync::atomic::AtomicU64,
+    queue_only: std::sync::atomic::AtomicU64,
+    shrinks: std::sync::atomic::AtomicU64,
+    idle_ticks: std::sync::atomic::AtomicU64,
+    no_victim: std::sync::atomic::AtomicU64,
+    taker_blocked: std::sync::atomic::AtomicU64,
+    declined: std::sync::atomic::AtomicU64,
+    no_victim_us: std::sync::atomic::AtomicU64,
+    taker_blocked_us: std::sync::atomic::AtomicU64,
+    declined_us: std::sync::atomic::AtomicU64,
+    gated_ticks: std::sync::atomic::AtomicU64,
+    gated_us: std::sync::atomic::AtomicU64,
+    gated_repair_ticks: std::sync::atomic::AtomicU64,
+    min_reduction_refusals: std::sync::atomic::AtomicU64,
+    topups: std::sync::atomic::AtomicU64,
+    rebinds: std::sync::atomic::AtomicU64,
+    probes: std::sync::atomic::AtomicU64,
+    blind_probes: std::sync::atomic::AtomicU64,
+    early_issues: std::sync::atomic::AtomicU64,
+    early_waits: std::sync::atomic::AtomicU64,
+    early_hidden_us: std::sync::atomic::AtomicU64,
+}
+
+impl StealCounters {
+    fn observe(&self, st: &hya_core::sched::Stats) {
+        use std::sync::atomic::Ordering::Relaxed;
+        self.steals.fetch_max(st.repairs, Relaxed);
+        self.idle.fetch_max(st.idle_steals, Relaxed);
+        self.queue.fetch_max(st.queue_steals, Relaxed);
+        self.queue_only.fetch_max(st.queue_only_steals, Relaxed);
+        self.shrinks.fetch_max(st.shrinks, Relaxed);
+        self.idle_ticks.fetch_max(st.idle_ticks, Relaxed);
+        self.no_victim.fetch_max(st.idle_ticks_no_victim, Relaxed);
+        self.taker_blocked
+            .fetch_max(st.idle_ticks_taker_blocked, Relaxed);
+        self.declined.fetch_max(st.idle_ticks_declined, Relaxed);
+        let micros = |s: f64| (s * 1e6) as u64;
+        self.no_victim_us
+            .fetch_max(micros(st.idle_seconds_no_victim), Relaxed);
+        self.taker_blocked_us
+            .fetch_max(micros(st.idle_seconds_taker_blocked), Relaxed);
+        self.declined_us
+            .fetch_max(micros(st.idle_seconds_declined), Relaxed);
+        self.gated_ticks.fetch_max(st.idle_ticks_gated, Relaxed);
+        self.gated_us
+            .fetch_max(micros(st.idle_seconds_gated), Relaxed);
+        self.gated_repair_ticks
+            .fetch_max(st.gated_repair_ticks, Relaxed);
+        self.min_reduction_refusals
+            .fetch_max(st.min_reduction_refusals, Relaxed);
+        self.topups.fetch_max(st.topups, Relaxed);
+        self.rebinds.fetch_max(st.rebinds, Relaxed);
+        self.probes.fetch_max(st.probes, Relaxed);
+        self.blind_probes.fetch_max(st.blind_probes, Relaxed);
+        self.early_issues.fetch_max(st.early_issues, Relaxed);
+        self.early_waits.fetch_max(st.early_waits, Relaxed);
+        self.early_hidden_us
+            .fetch_max(micros(st.early_hidden), Relaxed);
+    }
+
+    fn report(&self, config: hya_core::sched::StealConfig, size: u64, conns: usize) -> StealReport {
+        use std::sync::atomic::Ordering::Relaxed;
+        let (steals, idle) = (self.steals.load(Relaxed), self.idle.load(Relaxed));
+        let shrinks = self.shrinks.load(Relaxed);
+        StealReport {
+            policy: config.idle.name().to_string(),
+            divergence: if config.divergence { "on" } else { "off" }.to_string(),
+            profit: config.profit.name().to_string(),
+            deadband_alpha: config.deadband_alpha,
+            gate: config.gate.name(),
+            quantum: config.quantum.name(),
+            quantum_bytes: config.quantum.bytes(size, conns),
+            gated_repair_ticks: self.gated_repair_ticks.load(Relaxed),
+            min_reduction: match config.min_reduction {
+                Some(a) => a.to_string(),
+                None => "off".to_string(),
+            },
+            min_reduction_refusals: self.min_reduction_refusals.load(Relaxed),
+            late_binding: sched6_switch("HYDRA_STEAL_TOPUP", &["off", "on"]).unwrap_or_default(),
+            rate_est: sched6_switch("HYDRA_RATE_EST", &["arrival", "clock", "gap"])
+                .unwrap_or_default(),
+            victim_rate: sched6_switch("HYDRA_VICTIM_RATE", &["avg", "low", "recent", "sure"])
+                .unwrap_or_default(),
+            idle_probe: sched6_switch("HYDRA_IDLE_PROBE", &["off", "on", "blind"])
+                .unwrap_or_default(),
+            idle_victim: sched6_switch("HYDRA_IDLE_VICTIM", &["most", "latest", "equal", "share"])
+                .unwrap_or_default(),
+            topups: self.topups.load(Relaxed),
+            rebinds: self.rebinds.load(Relaxed),
+            probes: self.probes.load(Relaxed),
+            blind_probes: self.blind_probes.load(Relaxed),
+            early_issue: sched6_switch(
+                "HYDRA_EARLY_ISSUE",
+                &["off", "on", "gated", "interval", "first", "never"],
+            )
+            .unwrap_or_default(),
+            early_issues: self.early_issues.load(Relaxed),
+            early_waits: self.early_waits.load(Relaxed),
+            early_hidden_us: self.early_hidden_us.load(Relaxed),
+            steals,
+            divergence_steals: steals.saturating_sub(idle),
+            idle_steals: idle,
+            queue_steals: self.queue.load(Relaxed),
+            queue_only_steals: self.queue_only.load(Relaxed),
+            shrinks,
+            shrink_emitted: shrinks > 0,
+            idle: IdleReport {
+                ticks: self.idle_ticks.load(Relaxed),
+                no_victim_ticks: self.no_victim.load(Relaxed),
+                taker_blocked_ticks: self.taker_blocked.load(Relaxed),
+                declined_ticks: self.declined.load(Relaxed),
+                no_victim_s: self.no_victim_us.load(Relaxed) as f64 / 1e6,
+                taker_blocked_s: self.taker_blocked_us.load(Relaxed) as f64 / 1e6,
+                declined_s: self.declined_us.load(Relaxed) as f64 / 1e6,
+                gated_ticks: self.gated_ticks.load(Relaxed),
+                gated_s: self.gated_us.load(Relaxed) as f64 / 1e6,
+            },
+        }
+    }
+}
+
+/// The scheduler switches. `HYDRA_RULES=letter|released` selects the rule set the
+/// others start from; the rest override one rule each, among them
+/// `HYDRA_STEAL_POLICY=bytes|eta|off`, `HYDRA_DIVERGENCE=on|off`,
+/// `HYDRA_PROFIT=global|pair`, `HYDRA_DEADBAND_ALPHA=<fraction>` and
+/// `HYDRA_STEAL_GATE=off|floor|rem:<c>` and `HYDRA_STEAL_QUANTUM=<bytes>|auto`.
+///
+/// None set selects the compiled-in default. A value that is set but unrecognised is an error,
+/// because a typo that silently ran the default would invalidate the experiment it
+/// was meant to configure.
+fn steal_config_from_env() -> Result<Option<hya_core::sched::StealConfig>, String> {
+    let var = |name: &str| std::env::var(name).ok();
+    let rules = match var("HYDRA_RULES") {
+        Some(v) => Some(
+            RuleSet::from_name(&v)
+                .ok_or_else(|| format!("HYDRA_RULES={v:?}: expected letter or released"))?,
+        ),
+        None => None,
+    };
+    let config = parse_steal_config(
+        var("HYDRA_STEAL_POLICY").as_deref(),
+        var("HYDRA_DIVERGENCE").as_deref(),
+        var("HYDRA_PROFIT").as_deref(),
+        var("HYDRA_DEADBAND_ALPHA").as_deref(),
+        var("HYDRA_STEAL_GATE").as_deref(),
+        var("HYDRA_STEAL_QUANTUM").as_deref(),
+    )?
+    .or(rules.map(RuleSet::steal_config));
+    // The sched6 switches are read by the scheduler; an unrecognised value is
+    // refused here for the same reason as the others.
+    sched6_switch("HYDRA_STEAL_TOPUP", &["off", "on"])?;
+    sched6_switch("HYDRA_RATE_EST", &["arrival", "clock", "gap"])?;
+    sched6_switch("HYDRA_VICTIM_RATE", &["avg", "low", "recent", "sure"])?;
+    sched6_switch("HYDRA_IDLE_PROBE", &["off", "on", "blind"])?;
+    sched6_switch("HYDRA_IDLE_VICTIM", &["most", "latest", "equal", "share"])?;
+    sched6_switch(
+        "HYDRA_EARLY_ISSUE",
+        &["off", "on", "gated", "interval", "first", "never"],
+    )?;
+    for name in ["HYDRA_SCHED15", "HYDRA_SCHED16", "HYDRA_SCHED17"] {
+        sched6_switch(name, &["off", "on"])?;
+    }
+    sched6_switch("HYDRA_SCHED20", RANGE_SIZING)?;
+    apply_min_reduction(config, var("HYDRA_MIN_REDUCTION").as_deref())
+}
+
+/// What `HYDRA_SCHED20` accepts: the rate estimates that can size a steal.
+const RANGE_SIZING: &[&str] = &[
+    "off", "end2p", "end2x", "end2", "end2g", "end2t", "low2x", "new1x", "mmx2", "hyb2", "med3",
+    "mean2", "harm", "on", "minimax", "min", "min4", "min3", "min2", "min1", "last",
+];
+
+/// One scheduler switch: unset is what the active [`RuleSet`] gives it, or the
+/// first allowed value where the set leaves it off; a set value must be allowed.
+fn sched6_switch(name: &str, allowed: &[&str]) -> Result<String, String> {
+    match std::env::var(name) {
+        Err(_) => Ok(RuleSet::from_env()
+            .switch(name)
+            .unwrap_or(allowed[0])
+            .to_string()),
+        Ok(v) if allowed.contains(&v.trim()) => Ok(v.trim().to_string()),
+        Ok(v) => Err(format!(
+            "{name}={v:?} is not recognised (expected one of: {})",
+            allowed.join(", ")
+        )),
+    }
+}
+
+/// `HYDRA_MIN_REDUCTION=off|<alpha>`: the minimum-reduction rule (R_alpha) of the
+/// divergence repair, `0 <= alpha < 1`. Unset leaves the configuration exactly as
+/// the other switches chose it.
+fn apply_min_reduction(
+    config: Option<hya_core::sched::StealConfig>,
+    value: Option<&str>,
+) -> Result<Option<hya_core::sched::StealConfig>, String> {
+    let Some(v) = value else {
+        return Ok(config);
+    };
+    let text = v.trim().to_ascii_lowercase();
+    let mut config = config.unwrap_or_else(|| RuleSet::from_env().steal_config());
+    if text == "off" {
+        config.min_reduction = None;
+        return Ok(Some(config));
+    }
+    let alpha = text
+        .parse::<f64>()
+        .ok()
+        .filter(|a| a.is_finite() && *a >= 0.0 && *a < 1.0)
+        .ok_or_else(|| {
+            format!("HYDRA_MIN_REDUCTION={v:?}: expected off or a fraction in [0, 1)")
+        })?;
+    config.min_reduction = Some(alpha);
+    Ok(Some(config))
+}
+
+fn parse_steal_config(
+    policy: Option<&str>,
+    divergence: Option<&str>,
+    profit: Option<&str>,
+    alpha: Option<&str>,
+    gate: Option<&str>,
+    quantum: Option<&str>,
+) -> Result<Option<hya_core::sched::StealConfig>, String> {
+    use hya_core::sched::{ProfitTest, StealGate, StealPolicy, StealQuantum};
+    if policy.is_none()
+        && divergence.is_none()
+        && profit.is_none()
+        && alpha.is_none()
+        && gate.is_none()
+        && quantum.is_none()
+    {
+        return Ok(None);
+    }
+    let mut config = RuleSet::from_env().steal_config();
+    if let Some(v) = policy {
+        config.idle = StealPolicy::from_name(v)
+            .ok_or_else(|| format!("HYDRA_STEAL_POLICY={v:?}: expected bytes, eta or off"))?;
+    }
+    if let Some(v) = divergence {
+        config.divergence = match v.trim().to_ascii_lowercase().as_str() {
+            "on" => true,
+            "off" => false,
+            _ => return Err(format!("HYDRA_DIVERGENCE={v:?}: expected on or off")),
+        };
+    }
+    if let Some(v) = profit {
+        config.profit = ProfitTest::from_name(v)
+            .ok_or_else(|| format!("HYDRA_PROFIT={v:?}: expected global or pair"))?;
+    }
+    if let Some(v) = alpha {
+        config.deadband_alpha = v
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|a| a.is_finite() && *a >= 0.0)
+            .ok_or_else(|| {
+                format!("HYDRA_DEADBAND_ALPHA={v:?}: expected a finite number, zero or more")
+            })?;
+    }
+    if let Some(v) = gate {
+        config.gate = StealGate::from_name(v).ok_or_else(|| {
+            format!("HYDRA_STEAL_GATE={v:?}: expected off, floor or rem:<c> with c zero or more")
+        })?;
+    }
+    if let Some(v) = quantum {
+        config.quantum = StealQuantum::from_name(v).ok_or_else(|| {
+            format!(
+                "HYDRA_STEAL_QUANTUM={v:?}: expected auto or a whole number of bytes, one or more"
+            )
+        })?;
+    }
+    Ok(Some(config))
 }
 
 fn targets_for(
@@ -380,7 +820,17 @@ fn targets_for(
     headers: &[String],
     agent: &str,
     policy: &ProxyPolicy,
+    listed_by: Option<&crate::metalink::Origin>,
 ) -> Result<Vec<(Url, Target)>, String> {
+    use crate::metalink::Origin;
+    let trusted = match listed_by {
+        None => None,
+        Some(Origin::Url(u)) => Url::parse(u)
+            .map(|u| routed_target(&u, policy))
+            .transpose()?,
+        // A file has no host of its own, and this one equals no mirror.
+        Some(Origin::File(_)) => Some(Target::direct("", 0, "/")),
+    };
     urls.iter()
         .map(|u| {
             let parsed = Url::parse(u).ok_or_else(|| {
@@ -408,8 +858,12 @@ fn targets_for(
                 let t = hya_net::Target::direct(&parsed.host, parsed.port, &parsed.path);
                 return Ok((parsed, t));
             }
-            let t = routed_target(&parsed, policy)?
-                .with_headers(headers.to_vec(), Some(agent.to_string()));
+            let t = routed_target(&parsed, policy)?;
+            let agent = Some(agent.to_string());
+            let t = match &trusted {
+                Some(from) => t.with_headers_from(from, headers.to_vec(), agent),
+                None => t.with_headers(headers.to_vec(), agent),
+            };
             let t = with_credentials(t, &parsed, policy);
             Ok((parsed, t))
         })
@@ -469,6 +923,14 @@ pub enum OutputTarget {
     Stdout(String),
 }
 
+/// The device whose only use as an output is to throw the bytes away.
+///
+/// Recognised by name, because the ordinary path stages, renames and replaces
+/// its output, and none of those may ever be done to a device node.
+fn is_null_device(path: &Path) -> bool {
+    path == Path::new(if cfg!(windows) { "NUL" } else { "/dev/null" })
+}
+
 /// Decide the destination for a job that would otherwise write `out_path`.
 pub fn output_target(job: &Job, out_path: &str) -> OutputTarget {
     // `--stdout` is checked first: it needs a real file even under `--no-save`,
@@ -499,8 +961,16 @@ async fn follow_metalink(job: &Job, from: &Url) -> Result<Job, String> {
         .map(Arc::new)
         .map_err(|e| format!("tls setup failed: {e}"))?;
     let url = from.to_string();
-    let doc = crate::metalink::load_url(&conn, &url, &job.headers, &job.user_agent, job.max_redirs)
-        .await?;
+    let (jar, _) = open_jar(job, hya_net::cookies::now_secs()).await?;
+    let doc = crate::metalink::load_url(
+        &conn,
+        &url,
+        &job.headers,
+        &jar,
+        &job.user_agent,
+        job.max_redirs,
+    )
+    .await?;
     let origin = crate::metalink::Origin::Url(url);
     let files = crate::metalink::resolve(&doc, &job.metalink_select, &origin)?;
     // One job fetches one object. A document describing several needs one job
@@ -517,13 +987,21 @@ async fn follow_metalink(job: &Job, from: &Url) -> Result<Job, String> {
             first.name
         );
     }
-    Ok(job.clone().with_metalink(first))
+    Ok(job.clone().with_metalink(first, &origin))
 }
 
 impl Job {
     /// Point this job at the sources, ranking and attestation of one document
     /// entry.
-    pub fn with_metalink(mut self, r: &crate::metalink::Resolved) -> Job {
+    ///
+    /// The user's logins stay with `origin`: the document chose the mirrors, so
+    /// being listed is no reason to be trusted with them.
+    pub fn with_metalink(
+        mut self,
+        r: &crate::metalink::Resolved,
+        origin: &crate::metalink::Origin,
+    ) -> Job {
+        self.listed_by = Some(origin.clone());
         self.urls = r.urls.clone();
         self.source_plans = r.plans.clone();
         self.attested = r.attested.clone();
@@ -656,6 +1134,16 @@ async fn verify_prefix<C: hya_net::Connector>(
     }
 }
 
+/// A failed checksum is an error, so `--show-error` keeps it in a quiet run.
+fn report_mismatch(job: &Job, p: &Progress) {
+    const WHY: &str = "checksum MISMATCH: the delivered bytes are not the bytes requested";
+    if job.quiet && job.show_error {
+        eprintln!("hydra: {WHY}");
+    } else {
+        p.note(&format!("  {WHY}"));
+    }
+}
+
 /// Print the probe exchange with request prefixed by `>` and response prefixed by
 /// `<`, so a pasted transcript is unambiguous about direction.
 fn print_exchange(pr: &hya_net::Probe) {
@@ -779,6 +1267,11 @@ async fn ftp_fetch<C: hya_net::Connector + 'static>(
     } else {
         outs
     };
+    if let Some(n) = job.continue_at {
+        if let Err(why) = check_prefix(Path::new(&outs), n, probe.size, probe.ranged) {
+            bail!("{why}");
+        }
+    }
     let out_exists = keeps_file && Path::new(&outs).exists();
     if out_exists && !job.resume {
         let on_disk = std::fs::metadata(&outs).map(|m| m.len()).unwrap_or(0);
@@ -816,7 +1309,9 @@ async fn ftp_fetch<C: hya_net::Connector + 'static>(
 
     // Resume uses REST, which is exactly a ranged read — the one place FTP's range support
     // is a clean fit.
-    let start = if job.resume && keeps_file {
+    let start = if let Some(n) = job.continue_at {
+        n
+    } else if job.resume && keeps_file {
         std::fs::metadata(&outs).map(|m| m.len()).unwrap_or(0)
     } else {
         0
@@ -977,14 +1472,11 @@ async fn ftp_fetch<C: hya_net::Connector + 'static>(
         }
     }
     if checksum_ok == Some(false) {
-        p.note(
-            "  checksum MISMATCH: the delivered bytes are not the bytes requested",
-            true,
-        );
+        report_mismatch(job, p);
     }
     if !job.quiet && job.verbose == 0 {
         if let Some(fm) = detection.format {
-            p.note(&format!("  {}", fm.hint()), false);
+            p.note(&format!("  {}", fm.hint()));
         }
     }
     Outcome {
@@ -1023,6 +1515,9 @@ async fn ftp_fetch<C: hya_net::Connector + 'static>(
         format_label: detection.format.map(|fm| fm.label().to_string()),
         format_description: detection.format.map(|fm| fm.description().to_string()),
         category_description: Some(detection.category.description().to_string()),
+        steal: None,
+        io: None,
+        setup: None,
     }
 }
 
@@ -1048,7 +1543,12 @@ impl Job {
         cancel: &Arc<std::sync::atomic::AtomicBool>,
     ) -> Result<Job, String> {
         let limit_rate = args.rate_limit()?;
+        let no_save = args.no_save || args.output.as_deref().is_some_and(is_null_device);
+        let continue_at = args
+            .start_pos
+            .filter(|_| args.resume && !args.stdout && !no_save);
         let range = match args.range.as_deref() {
+            None if continue_at.is_some() => None,
             None => args.start_pos.map(RangeSpec::From),
             Some(spec) => Some(RangeSpec::parse(spec).ok_or_else(|| {
                 format!("unparsable --range: {spec} (try 0-1023, 1024-, or -512)")
@@ -1060,9 +1560,9 @@ impl Job {
             headers.push(line);
         }
         Ok(Job {
+            described: None,
+            listed_by: None,
             force_stream: false,
-            plugin_options: (!args.no_plugins && crate::plain_download_conflict(args).is_none())
-                .then(|| crate::plugins::Options::from_cli(args)),
             ticks: None,
             cookies,
             urls,
@@ -1102,6 +1602,7 @@ impl Job {
             spider: args.spider,
             server_response: args.server_response,
             range,
+            continue_at,
             max_filesize: args.max_filesize,
             proxy: args.proxy.clone(),
             no_proxy: args.no_proxy,
@@ -1113,7 +1614,7 @@ impl Job {
             content_disposition: args.content_disposition,
             insecure: args.insecure,
             force: args.force,
-            no_save: args.no_save,
+            no_save,
             print_checksum: args.print_checksum,
             emit_manifest: args.emit_manifest.clone(),
             chunk_digests: args.chunk_digests.clone(),
@@ -1125,6 +1626,12 @@ impl Job {
             metalink_select: args.metalink_selection(),
             cancel: Some(cancel.clone()),
         })
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.cancel
+            .as_ref()
+            .is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed))
     }
 
     fn proxy_policy(&self) -> ProxyPolicy {
@@ -1141,7 +1648,6 @@ impl Job {
 pub fn default_job() -> Job {
     Job {
         force_stream: false,
-        plugin_options: None,
         ticks: None,
         cookies: None,
         urls: Vec::new(),
@@ -1171,6 +1677,9 @@ pub fn default_job() -> Job {
         spider: false,
         server_response: false,
         range: None,
+        continue_at: None,
+        described: None,
+        listed_by: None,
         max_filesize: None,
         proxy: None,
         no_proxy: false,
@@ -1218,7 +1727,7 @@ pub(crate) fn progress_for(job: &Job, name: &str, size: Option<u64>) -> Result<P
         }
     }
     if job.to_stdout {
-        p.reserve_stdout_for_payload();
+        p.no_frame();
     }
     if job.show_progress {
         p.force_frame();
@@ -1270,8 +1779,8 @@ pub async fn probe_public<C: hya_net::Connector>(
             &cur,
             &policy,
         );
-        // One rule for "HEAD said nothing usable", shared with the GUI and the
-        // engine rather than restated here: a HEAD that states `Content-Length: 0`
+        // One rule for "HEAD said nothing usable", shared with
+        // libhydra rather than restated here: a HEAD that states `Content-Length: 0`
         // has answered, and a ranged GET against a zero-length object is refused.
         let pr = within(probe_secs, "probe", hya_net::probe_resilient(c, &target)).await?;
         jar.store_response(&pr.raw_head, &cur.host, &cur.path, now);
@@ -1339,10 +1848,19 @@ pub(crate) async fn open_jar_for(
 /// import may spawn the platform's secret-store helper, neither of which
 /// belongs on an async runtime thread.
 async fn open_jar(job: &Job, now: u64) -> Result<(CookieJar, Vec<String>), String> {
-    let Some(spec) = job.cookies.clone() else {
+    use crate::metalink::Origin;
+    let Some(mut spec) = job.cookies.clone() else {
         return Ok((CookieJar::new(), Vec::new()));
     };
-    let Some(host) = job.urls.first().and_then(|u| Url::parse(u)).map(|u| u.host) else {
+    let named = match &job.listed_by {
+        Some(Origin::Url(u)) => Some(u),
+        Some(Origin::File(_)) => {
+            spec.forget_literal();
+            job.urls.first()
+        }
+        None => job.urls.first(),
+    };
+    let Some(host) = named.and_then(|u| Url::parse(u)).map(|u| u.host) else {
         return Ok((CookieJar::new(), Vec::new()));
     };
     tokio::task::spawn_blocking(move || spec.open(&host, now))
@@ -1362,7 +1880,7 @@ struct Resolved {
     ///
     /// Kept because it changes what the file should be called: a `3xx` chain
     /// starts from a URL the user named, so its filename is theirs to keep
-    /// (this is curl's and wget's rule, and `-O` exists for the rest), while a
+    /// (this is wget's rule too, and `-O` exists for the rest), while a
     /// redirector page means the URL they had named a forwarding stub. Nobody
     /// asked for `index.html`.
     via_html: bool,
@@ -1427,8 +1945,8 @@ where
     // permitted hop arrived at. Without it a budget of N would resolve only N-1.
     for hop in 0..=max_hops {
         // HEAD, then a ranged GET when it gives nothing usable — see
-        // [`hya_net::probe_resilient`], which is also what the GUI and the engine
-        // ask, so the three cannot drift apart on which servers they can read.
+        // [`hya_net::probe_resilient`], which is also what libhydra
+        // asks, so the two cannot drift apart on which servers they can read.
         let (pr, admitted) = hya_net::probe_admitted(&target, |t| async move {
             let probe = async {
                 if force_stream {
@@ -1533,8 +2051,8 @@ where
             return Err(why);
         }
         return Ok(Resolved {
+            target: target.expecting(&pr),
             probe: pr,
-            target,
             url: current,
             via_html,
             jar,
@@ -1925,8 +2443,7 @@ async fn probe_all(
             renamed,
             late,
             // A probe is a connect plus a request, so this overstates one
-            // round trip and understates nothing. Clamped the way the GUI
-            // clamps the same measurement.
+            // round trip and understates nothing.
             first_rtt: first_ok
                 .map(|d| d.as_secs_f64())
                 .unwrap_or(0.05)
@@ -2351,10 +2868,19 @@ async fn stream_unknown_size(
             "--range needs an object whose size the server states; this one has none".into(),
         );
     }
+    if let Some(n) = job.continue_at {
+        return failed(
+            job,
+            0,
+            format!("cannot continue from byte {n}: the server does not state the object's size"),
+        );
+    }
     p.event(
         0,
         if empty_object {
             "the object is empty (the server stated Content-Length: 0)"
+        } else if job.force_stream {
+            "streaming with one connection"
         } else {
             "size unknown: streaming with one connection (no parallelism, no resume)"
         },
@@ -2565,17 +3091,14 @@ async fn stream_unknown_size(
         }
     }
     if checksum_ok == Some(false) {
-        p.note(
-            "  checksum MISMATCH: the delivered bytes are not the bytes requested",
-            true,
-        );
+        report_mismatch(job, p);
     }
     if !job.quiet {
         if let Some(c) = &det.conflict {
             eprintln!("hydra: warning: {c}");
         }
         if let Some(f) = det.format {
-            p.note(&format!("  {}", f.hint()), det.conflict.is_some());
+            p.note(&format!("  {}", f.hint()));
         }
         // An HTML body where a file was expected is the captive-portal / login-wall
         // case, and on an unknown-size response it is the likeliest outcome of all.
@@ -2621,6 +3144,8 @@ async fn stream_unknown_size(
 /// Everything [`prepare`] establishes before the output file is considered.
 struct Prepared {
     conn: Arc<TlsCapableConnector>,
+    /// Byte counters and per-source setup timings, shared with `conn`.
+    telemetry: Arc<hya_net::telemetry::Telemetry>,
     /// Every source, with post-redirect targets adopted.
     pairs: Vec<(Url, Target)>,
     /// Indices into `pairs` that probed consistently.
@@ -2678,6 +3203,7 @@ struct Transferred {
     ok: bool,
     interrupted: bool,
     transfer_error: Option<String>,
+    fault: Option<hya_net::RangeFault>,
     requests: u64,
     held_now: Vec<(u64, u64)>,
     bytes_held: u64,
@@ -2689,10 +3215,29 @@ struct Transferred {
     file_stream_sha256: Option<String>,
     transfer_elapsed: f64,
     elapsed: f64,
+    steal: Option<StealReport>,
+    io: IoReport,
+    setup: SetupReport,
+}
+
+/// Whether `path` can supply the first `n` bytes of an object of `size` bytes.
+fn check_prefix(path: &Path, n: u64, size: u64, ranges: bool) -> Result<(), String> {
+    let have = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    let why = if n > size {
+        format!("the object is only {size} bytes")
+    } else if have < n {
+        format!("{} holds only {have} bytes", path.display())
+    } else if !ranges {
+        "the server does not support byte ranges".into()
+    } else {
+        return Ok(());
+    };
+    Err(format!("cannot continue from byte {n}: {why}"))
 }
 
 /// What an existing output offers a run about to write it.
 fn resume_offer(
+    output: &Path,
     existing: Option<&Sidecar>,
     ranges: bool,
     on_disk: u64,
@@ -2701,7 +3246,7 @@ fn resume_offer(
 ) -> crate::prompt::ResumeOffer {
     use crate::prompt::ResumeOffer;
     match existing {
-        Some(sc) => match sc.can_resume(size, validator) {
+        Some(sc) => match sc.can_resume(output, size, validator) {
             Ok(()) => ResumeOffer::Sound(sc.bytes_done()),
             Err(why) => ResumeOffer::Refused(why),
         },
@@ -2721,41 +3266,7 @@ fn resume_offer(
 }
 
 pub async fn run(job: Job) -> Outcome {
-    if job.plugin_options.is_some() && job.urls.len() == 1 {
-        match crate::plugins::resolve_job(&job).await {
-            Ok(Some((id, plan))) => {
-                let preferences = job
-                    .plugin_options
-                    .as_ref()
-                    .map(|o| o.preferences.clone())
-                    .unwrap_or_default();
-                if !plan.entries.is_empty() {
-                    return match crate::plan::run_playlist(plan, job.clone(), preferences, &id)
-                        .await
-                    {
-                        Ok(out) => out,
-                        Err(error) => failed(&job, 0, format!("plugin {id}: {error}")),
-                    };
-                }
-                return match crate::plan::run(plan, job.clone(), preferences, &id).await {
-                    Ok(out) => out,
-                    Err(error) => failed(&job, 0, format!("plugin {id}: {error}")),
-                };
-            }
-            Ok(None) => {}
-            Err(error) => return failed(&job, 0, error),
-        }
-    }
-    let mut outcome = run_file(job.clone()).await;
-    if outcome.ok && job.plugin_options.is_some() && !job.to_stdout {
-        if let Err(error) =
-            crate::plugins::finish_job(outcome.url.clone(), outcome.output.clone().into()).await
-        {
-            return failed(&job, outcome.size, error);
-        }
-        outcome.size = std::fs::metadata(&outcome.output).map_or(outcome.size, |m| m.len());
-    }
-    outcome
+    run_file(job).await
 }
 
 pub async fn run_file(job: Job) -> Outcome {
@@ -2765,14 +3276,62 @@ pub async fn run_file(job: Job) -> Outcome {
     }
 }
 
+/// Whether a transfer that lost its last source to `fault` can be replaced by
+/// one request for the whole object.
+///
+/// Such a request cannot mix two versions and needs no range support, so it
+/// succeeds where the ranges cannot. It is not a substitute when only a span
+/// was wanted, or when the bytes must be checked in a way the plain stream does
+/// not do.
+fn can_restart_whole(job: &Job, partial: bool, fault: hya_net::RangeFault) -> bool {
+    fault.condemns_source()
+        && !partial
+        && job.continue_at.is_none()
+        && job.emit_manifest.is_none()
+        && job.chunk_digests.is_none()
+        && job.attested.as_ref().is_none_or(|a| a.digest.is_some())
+}
+
+fn whole_in_one_request(job: &Job, out_path: PathBuf) -> Job {
+    let mut next = job.clone();
+    next.force_stream = true;
+    next.resume = false;
+    next.force = true;
+    next.no_clobber = false;
+    next.metalink_notes.clear();
+    if !job.to_stdout && !job.no_save {
+        next.output = Some(out_path);
+        next.output_dir = None;
+    }
+    if next.checksum.is_none() {
+        next.checksum = job.attested.as_ref().and_then(|a| a.digest.clone());
+    }
+    next
+}
+
 /// The phases in order. `Err` is an outcome settled without a transfer — a
 /// refusal, a skip, a spider report, a delegated run — not necessarily a
 /// failure.
 async fn phases(job: &Job) -> Result<Outcome, Box<Outcome>> {
     let mut s = prepare(job).await?;
+    if let Some(n) = &job.described {
+        n.notify_one();
+    }
     let mut placement = decide_output(job, &mut s).await?;
     let (plan, seats) = plan(job, &mut s, &placement)?;
     let moved = transfer(job, &mut s, &mut placement, &plan, seats).await?;
+    if let Some(fault) = moved
+        .fault
+        .filter(|&f| can_restart_whole(job, plan.partial, f))
+    {
+        s.p.end_phase();
+        s.p.event(0, &format!("{fault}; starting over with one plain request"));
+        Sidecar::remove(&s.out_path);
+        if job.to_stdout {
+            let _ = std::fs::remove_file(&s.out_path);
+        }
+        return Ok(Box::pin(run_file(whole_in_one_request(job, s.out_path))).await);
+    }
     Ok(finish(job, s, placement, plan, moved).await)
 }
 
@@ -2781,17 +3340,21 @@ async fn phases(job: &Job) -> Result<Outcome, Box<Outcome>> {
 async fn prepare(job: &Job) -> Result<Prepared, Box<Outcome>> {
     let now = hya_net::cookies::now_secs();
     // Resolved before any target is built, because the `Cookie:` header is part
-    // of the target. The host it is scoped to is the FIRST url — the one the
-    // user named. Mirrors discovered from a Metalink document are other
-    // operators' hosts and are served by the same jar only if a cookie actually
-    // domain-matches them, which is the jar's own rule and not a special case
-    // here.
+    // of the target. The host it is scoped to is the one the user named: the
+    // first URL, or the Metalink document's host. Mirrors are served by the same
+    // jar only if a cookie domain-matches them.
     let (jar, cookie_notes) = match open_jar(job, now).await {
         Ok(v) => v,
         Err(e) => return Err(Box::new(failed(job, 0, e))),
     };
     let policy = job.proxy_policy();
-    let pairs = match targets_for(&job.urls, &job.headers, &job.user_agent, &policy) {
+    let pairs = match targets_for(
+        &job.urls,
+        &job.headers,
+        &job.user_agent,
+        &policy,
+        job.listed_by.as_ref(),
+    ) {
         Ok(v) => v,
         Err(e) => return Err(Box::new(failed(job, 0, e))),
     };
@@ -2833,6 +3396,17 @@ async fn prepare(job: &Job) -> Result<Prepared, Box<Outcome>> {
             }
         }
     }
+    if !job.to_stdout && !job.no_save {
+        if let Ok(m) = std::fs::metadata(&out_path) {
+            if !m.is_file() {
+                return Err(Box::new(failed(
+                    job,
+                    0,
+                    format!("cannot write {}: not a regular file", out_path.display()),
+                )));
+            }
+        }
+    }
     // --no-clobber must short-circuit BEFORE any request: its purpose is to
     // avoid touching the network at all for a file already present.
     if job.no_clobber && out_path.exists() && !job.resume {
@@ -2859,6 +3433,7 @@ async fn prepare(job: &Job) -> Result<Prepared, Box<Outcome>> {
         Err(e) => return Err(Box::new(failed(job, 0, e))),
     };
     let t_start = Instant::now();
+    let telemetry = Arc::new(hya_net::telemetry::Telemetry::new(t_start));
 
     // What reading the mirror list revealed. Level 1 because it is real
     // diagnostic detail about a source list the user did not type — which
@@ -2906,7 +3481,8 @@ async fn prepare(job: &Job) -> Result<Prepared, Box<Outcome>> {
                 }
                 None => c,
             }
-            .with_family(job.ip_family),
+            .with_family(job.ip_family)
+            .with_telemetry(telemetry.clone()),
         ),
         Err(e) => return Err(Box::new(failed(job, 0, format!("tls setup failed: {e}")))),
     };
@@ -2926,14 +3502,7 @@ async fn prepare(job: &Job) -> Result<Prepared, Box<Outcome>> {
         }
         let outs = out_path.to_string_lossy().to_string();
         return Err(Box::new(
-            ftp_fetch(
-                job,
-                &pairs[0].0,
-                &mut p,
-                outs,
-                Arc::new(hya_net::TcpConnector),
-            )
-            .await,
+            ftp_fetch(job, &pairs[0].0, &mut p, outs, conn.clone()).await,
         ));
     }
 
@@ -3194,6 +3763,7 @@ async fn prepare(job: &Job) -> Result<Prepared, Box<Outcome>> {
     };
     Ok(Prepared {
         conn,
+        telemetry,
         pairs,
         keep,
         usable,
@@ -3221,6 +3791,24 @@ async fn decide_output(job: &Job, s: &mut Prepared) -> Result<Placement, Box<Out
     // Four outcomes are possible and none is a safe default for every case, so an
     // interactive run asks. The flags are answers and are never re-asked; a
     // non-interactive run picks the option that cannot destroy data.
+    if let Some(n) = job.continue_at {
+        let checked = check_prefix(&out_path, n, size, s.probe_info.ranges);
+        if let Err(why) = checked {
+            return Err(Box::new(failed(job, size, why)));
+        }
+        Sidecar::remove(&out_path);
+        p.event(
+            0,
+            &format!("continuing at byte {n}; the bytes before it are kept unchecked"),
+        );
+        s.out_path = out_path;
+        return Ok(Placement {
+            discarding: false,
+            resumed_from: n,
+            prior: None,
+            adopted_prefix: Some(n),
+        });
+    }
     let mut resumed_from = 0u64;
     let mut prior: Option<Sidecar> = None;
     let existing_sidecar = Sidecar::load(&out_path);
@@ -3246,6 +3834,7 @@ async fn decide_output(job: &Job, s: &mut Prepared) -> Result<Placement, Box<Out
 
     if out_path.exists() && !job.to_stdout && !discarding {
         let offer = resume_offer(
+            &out_path,
             existing_sidecar.as_ref(),
             s.probe_info.ranges,
             on_disk,
@@ -3374,7 +3963,7 @@ async fn decide_output(job: &Job, s: &mut Prepared) -> Result<Placement, Box<Out
         Sidecar::remove(&out_path);
     } else if job.resume || existing_sidecar.is_some() {
         if let Some(sc) = Sidecar::load(&out_path) {
-            match sc.can_resume(size, validator.as_deref()) {
+            match sc.can_resume(&out_path, size, validator.as_deref()) {
                 Ok(()) => {
                     resumed_from = sc.bytes_done();
                     p.event(
@@ -3744,8 +4333,28 @@ async fn transfer(
     let t_start = s.t_start;
     let p = &mut s.p;
     let t_transfer = Instant::now();
+    let pre_transfer_s = t_transfer.duration_since(t_start).as_secs_f64();
     let mut sched =
         Scheduler::new(size, sources, &per).with_stall_timeout((12.0 * delta).clamp(4.0, 45.0));
+    let steal_config = match steal_config_from_env() {
+        Ok(config) => config,
+        Err(why) => return Err(Box::new(failed(job, size, why))),
+    };
+    if let Some(config) = steal_config {
+        sched = sched.with_steal_config(config);
+        p.event(
+            1,
+            &format!(
+                "steal switches: idle={} divergence={} profit={} alpha={} gate={} quantum={} (HYDRA_STEAL_POLICY, HYDRA_DIVERGENCE, HYDRA_PROFIT, HYDRA_DEADBAND_ALPHA, HYDRA_STEAL_GATE, HYDRA_STEAL_QUANTUM)",
+                config.idle.name(),
+                if config.divergence { "on" } else { "off" },
+                config.profit.name(),
+                config.deadband_alpha,
+                config.gate.name(),
+                config.quantum.name()
+            ),
+        );
+    }
     // `--adaptive`: open the budget but start with one connection active and let the
     // in-band ramp earn the rest. Without this the scheduler runs every connection
     // from the first tick, which is the fixed-concurrency behaviour `-x` already
@@ -3780,7 +4389,8 @@ async fn transfer(
     // knows which bytes arrived (`finish` says why every cheaper answer lies).
     // Seeded from its state now, after every `mark_done` above, because a
     // transfer with nothing left to fetch completes before the first tick.
-    let progress = Arc::new(std::sync::atomic::AtomicU64::new(sched.bytes_held()));
+    let held_at_start = sched.bytes_held();
+    let progress = Arc::new(std::sync::atomic::AtomicU64::new(held_at_start));
     let progress_obs = progress.clone();
 
     // Peak concurrency the transfer actually ran at, sampled from the scheduler.
@@ -3807,6 +4417,8 @@ async fn transfer(
     // the run did not measure.
     let observed_requests = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let observed_requests_obs = observed_requests.clone();
+    let steal_counters = Arc::new(StealCounters::default());
+    let steal_counters_obs = steal_counters.clone();
 
     // Checkpoint what is already held before the first byte: the periodic
     // checkpoint fires after 2 s, so a ^C before that left no sidecar and the
@@ -3904,8 +4516,7 @@ async fn transfer(
                         chosen_rate,
                         tried,
                         tried_rate,
-                        // A rate of zero was never measured; see the GUI's
-                        // `describe_limit` for the same guard.
+                        // A rate of zero was never measured.
                     } if tried != chosen && tried_rate > 0.0 && chosen_rate > 0.0 => p.event(
                         1,
                         &format!(
@@ -3946,6 +4557,7 @@ async fn transfer(
             progress_obs.fetch_max(sc.bytes_held(), std::sync::atomic::Ordering::Relaxed);
             observed_requests_obs
                 .fetch_max(sc.stats.requests, std::sync::atomic::Ordering::Relaxed);
+            steal_counters_obs.observe(&sc.stats);
             // Four distinct concurrency figures; `Outcome` documents each.
             let limit_now = sc.active_limit().min(sc.n_conns());
             used_conns_obs.fetch_max(limit_now, std::sync::atomic::Ordering::Relaxed);
@@ -4078,19 +4690,23 @@ async fn transfer(
             && per.iter().sum::<usize>() == 1;
         let sk = match &sink {
             Some(sk) => sk.clone(),
-            None => match SparseSink::create(&outs, size) {
-                Ok(sk) if hash_in_band => {
-                    Arc::new(sk.with_digest(hya_net::stream_digest::DEFAULT_REORDER_CAP))
+            None => {
+                match SparseSink::create_observed(&outs, size, hya_net::Growth::Measured, |_| {
+                    !job.is_cancelled()
+                }) {
+                    Ok(sk) if hash_in_band => {
+                        Arc::new(sk.with_digest(hya_net::stream_digest::DEFAULT_REORDER_CAP))
+                    }
+                    Ok(sk) => Arc::new(sk),
+                    Err(e) => {
+                        return Err(Box::new(failed(
+                            job,
+                            size,
+                            format!("cannot create {outs}: {e}"),
+                        )))
+                    }
                 }
-                Ok(sk) => Arc::new(sk),
-                Err(e) => {
-                    return Err(Box::new(failed(
-                        job,
-                        size,
-                        format!("cannot create {outs}: {e}"),
-                    )))
-                }
-            },
+            }
         };
         let file_sink = sink.is_none().then(|| sk.clone());
         let r = hya_net::run_transfer_with_reserves(
@@ -4142,7 +4758,9 @@ async fn transfer(
         ),
     };
     let held_now: Vec<(u64, u64)> = last_held.lock().unwrap().clone();
-    if let Some(why) = transfer_error.as_deref() {
+    let fault = res.as_ref().err().and_then(hya_net::RangeFault::of);
+    let restarting = fault.is_some_and(|f| can_restart_whole(job, partial, f));
+    if let Some(why) = transfer_error.as_deref().filter(|_| !restarting) {
         if !job.quiet || job.show_error {
             if interrupted {
                 let held: u64 = held_now.iter().map(|(a, b)| b - a).sum();
@@ -4161,10 +4779,25 @@ async fn transfer(
         }
     }
     placement.resumed_from = resumed_from;
+    let wire = s.telemetry.report();
+    let credited = if ok {
+        size.saturating_sub(held_at_start)
+    } else {
+        progress
+            .load(std::sync::atomic::Ordering::Relaxed)
+            .saturating_sub(held_at_start)
+    };
+    let io = IoReport::new(
+        wire.payload_bytes_read,
+        wire.payload_bytes_written,
+        credited,
+    );
+    let setup = SetupReport::new(pre_transfer_s, wire.sources);
     Ok(Transferred {
         ok,
         interrupted,
         transfer_error,
+        fault,
         requests,
         held_now,
         bytes_held: progress.load(std::sync::atomic::Ordering::Relaxed),
@@ -4176,6 +4809,9 @@ async fn transfer(
         file_stream_sha256,
         transfer_elapsed,
         elapsed,
+        steal: steal_config.map(|config| steal_counters.report(config, size, per.iter().sum())),
+        io,
+        setup,
     })
 }
 
@@ -4218,6 +4854,7 @@ async fn finish(
         ok,
         interrupted,
         transfer_error,
+        fault: _,
         requests,
         held_now,
         bytes_held,
@@ -4229,6 +4866,9 @@ async fn finish(
         mut file_stream_sha256,
         transfer_elapsed,
         elapsed,
+        steal,
+        io,
+        setup,
     } = moved;
     let counters = Counters {
         requests,
@@ -4556,15 +5196,12 @@ async fn finish(
                 // hint to a piped archive corrupts it (measured: 344 extra bytes
                 // on a 34 041-byte .tar.gz, which then failed to decompress).
                 // Under `--logfile` it goes to the file with the rest of the run.
-                p.note(&format!("  {note}"), suspicious);
+                p.note(&format!("  {note}"));
             }
         }
     }
     if checksum_ok == Some(false) {
-        p.note(
-            "  checksum MISMATCH: the delivered bytes are not the bytes requested",
-            true,
-        );
+        report_mismatch(job, &p);
     }
 
     // Only for a download that verified. A manifest over bytes we already
@@ -4657,6 +5294,9 @@ async fn finish(
         format_label: detection.format.map(|f| f.label().to_string()),
         format_description: detection.format.map(|f| f.description().to_string()),
         category_description: Some(detection.category.description().to_string()),
+        steal,
+        io: Some(io),
+        setup: Some(setup),
     }
 }
 
@@ -5976,6 +6616,10 @@ mod tests {
         require_auth: Option<&'static str>,
         /// Refuse with `407` unless this exact header line is present.
         require_proxy_auth: Option<&'static str>,
+        /// Honour `Range` for this many GETs, then answer `200`.
+        ranges_until: Option<u64>,
+        /// Answer ranges with another `ETag` than the probe was given.
+        retagged_ranges: bool,
         /// Verbatim extra response header lines.
         extra: &'static str,
     }
@@ -6044,6 +6688,10 @@ mod tests {
                             .lines()
                             .find(|l| l.to_ascii_lowercase().starts_with("range:"))
                             .filter(|_| !opts.no_ranges)
+                            .filter(|_| {
+                                let n = counter.load(std::sync::atomic::Ordering::Relaxed);
+                                opts.ranges_until.is_none_or(|limit| n <= limit)
+                            })
                             .and_then(|l| l.split_once('=').map(|(_, v)| v.trim().to_string()));
                         let (status, lo, hi) = match range.as_deref() {
                             Some(r) => {
@@ -6054,8 +6702,13 @@ mod tests {
                             }
                             None => ("200 OK", 0, total - 1),
                         };
+                        let tag = if opts.retagged_ranges && range.is_some() {
+                            "other"
+                        } else {
+                            "origin"
+                        };
                         let mut h = format!(
-                            "HTTP/1.1 {status}\r\nETag: \"origin\"\r\n\
+                            "HTTP/1.1 {status}\r\nETag: \"{tag}\"\r\n\
                              Last-Modified: Wed, 21 Oct 2015 07:28:00 GMT\r\n\
                              Content-Type: application/octet-stream\r\n{}",
                             opts.extra
@@ -6130,7 +6783,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn plugin_range_denial_never_sends_range_even_for_unknown_size() {
+    async fn forced_stream_never_sends_range_even_for_unknown_size() {
         for chunked in [false, true] {
             let body = patterned(100_003);
             let (port, gets) = spawn_origin(
@@ -6142,7 +6795,7 @@ mod tests {
                 },
             )
             .await;
-            let dir = scratch_dir("plugin_no_ranges");
+            let dir = scratch_dir("forced_stream_no_ranges");
             let out = dir.join("obj.bin");
             let mut job = job_at(port, "/obj.bin", Some(out.clone()));
             job.force_stream = true;
@@ -6566,6 +7219,7 @@ mod tests {
             &["X-Trace: 1".into()],
             "agent/1",
             &policy,
+            None,
         )
         .unwrap();
         let t = &pairs[0].1;
@@ -6631,6 +7285,27 @@ mod tests {
         assert!(o.ok, "{:?}", o.note);
         assert_eq!(o.sha256.as_deref(), Some(want.as_str()));
         assert!(!dir.join("never.bin").exists());
+
+        let (origin, ctl) = FtpOriginSet::new(21, SIZE);
+        *ctl.missing.lock().unwrap() = true;
+        let o = ftp_run(&template, &dir.join("absent.bin"), origin).await;
+        assert!(
+            o.note.as_deref().is_some_and(|n| n.contains("550")),
+            "{o:?}"
+        );
+        assert!(!dir.join("absent.bin").exists());
+
+        std::fs::write(dir.join("kept.bin"), vec![b'#'; 1000]).unwrap();
+        for (from, works) in [(1000, true), (SIZE + 1, false)] {
+            let (origin, _) = FtpOriginSet::new(21, SIZE);
+            let mut rest = template.clone();
+            rest.resume = true;
+            rest.continue_at = Some(from);
+            let o = ftp_run(&rest, &dir.join("kept.bin"), origin).await;
+            assert_eq!(o.ok, works, "{o:?}");
+        }
+        let kept = std::fs::read(dir.join("kept.bin")).unwrap();
+        assert!(kept[..1000].iter().all(|&b| b == b'#') && kept[1000..] == body[1000..]);
 
         let (origin, ctl) = FtpOriginSet::new(21, SIZE);
         let mut capped = template.clone();
@@ -6795,6 +7470,9 @@ mod tests {
     #[test]
     fn an_existing_file_is_offered_by_what_can_be_proven_about_it() {
         use crate::prompt::ResumeOffer;
+        let dir = scratch_dir("offer");
+        let out = dir.join("a");
+        std::fs::write(&out, vec![1u8; 400]).unwrap();
         let sc = Sidecar {
             size: 1000,
             validator: Some("\"v1\"".into()),
@@ -6802,28 +7480,485 @@ mod tests {
             url: "http://h/a".into(),
         };
         assert_eq!(
-            resume_offer(Some(&sc), true, 400, 1000, Some("\"v1\"")),
+            resume_offer(&out, Some(&sc), true, 400, 1000, Some("\"v1\"")),
             ResumeOffer::Sound(400)
         );
         assert!(matches!(
-            resume_offer(Some(&sc), true, 400, 2000, Some("\"v1\"")),
+            resume_offer(&out, Some(&sc), true, 400, 2000, Some("\"v1\"")),
             ResumeOffer::Refused(why) if !why.is_empty()
         ));
         assert!(matches!(
-            resume_offer(None, false, 400, 1000, None),
+            resume_offer(&out, None, false, 400, 1000, None),
             ResumeOffer::Refused(why) if why.contains("byte ranges")
         ));
         assert_eq!(
-            resume_offer(None, true, 1000, 1000, None),
+            resume_offer(&out, None, true, 1000, 1000, None),
             ResumeOffer::LooksComplete(1000)
         );
         assert_eq!(
-            resume_offer(None, true, 400, 1000, None),
+            resume_offer(&out, None, true, 400, 1000, None),
             ResumeOffer::Verifiable(400)
         );
         assert!(matches!(
-            resume_offer(None, true, 0, 1000, None),
+            resume_offer(&out, None, true, 0, 1000, None),
             ResumeOffer::Refused(why) if why.contains("empty")
         ));
+    }
+
+    fn steal_env(
+        policy: Option<&str>,
+        divergence: Option<&str>,
+        profit: Option<&str>,
+        alpha: Option<&str>,
+    ) -> Result<Option<hya_core::sched::StealConfig>, String> {
+        parse_steal_config(policy, divergence, profit, alpha, None, None)
+    }
+
+    fn gate_env(gate: &str) -> Result<Option<hya_core::sched::StealConfig>, String> {
+        parse_steal_config(None, None, None, None, Some(gate), None)
+    }
+
+    fn quantum_env(quantum: &str) -> Result<Option<hya_core::sched::StealConfig>, String> {
+        parse_steal_config(None, None, None, None, None, Some(quantum))
+    }
+
+    #[test]
+    fn the_quantum_variable_alone_selects_a_config_and_overrides_only_the_quantum() {
+        use hya_core::sched::{StealConfig, StealQuantum};
+        let base = StealConfig::default();
+        for (text, want) in [
+            ("4096", StealQuantum::Fixed(4096)),
+            ("65536", StealQuantum::SHIPPED),
+            (" Auto ", StealQuantum::Adaptive),
+        ] {
+            let got = quantum_env(text).unwrap().unwrap();
+            assert_eq!(
+                got,
+                StealConfig {
+                    quantum: want,
+                    ..base
+                },
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_mistyped_quantum_is_an_error_not_the_default() {
+        for bad in ["", "0", "-4096", "4k", "1.5", "auto:4"] {
+            let why = quantum_env(bad).unwrap_err();
+            assert!(why.contains("HYDRA_STEAL_QUANTUM"), "{bad:?}: {why}");
+        }
+    }
+
+    #[test]
+    fn the_gate_variable_alone_selects_a_config_and_overrides_only_the_gate() {
+        use hya_core::sched::{StealConfig, StealGate};
+        let base = StealConfig::default();
+        for (text, want) in [
+            ("off", StealGate::Off),
+            ("floor", StealGate::Floor),
+            ("rem:3", StealGate::Rem(3.0)),
+            (" REM:0.5 ", StealGate::Rem(0.5)),
+        ] {
+            let got = gate_env(text).unwrap().unwrap();
+            assert_eq!(got, StealConfig { gate: want, ..base }, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_mistyped_gate_is_an_error_not_the_default() {
+        for bad in [
+            "", "on", "rem", "rem:", "rem:x", "rem:-1", "rem:nan", "floor:2",
+        ] {
+            let why = gate_env(bad).unwrap_err();
+            assert!(
+                why.contains("HYDRA_STEAL_GATE") && why.contains("rem:<c>"),
+                "{bad:?}: {why}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_io_report_splits_waste_into_duplicates_and_discards() {
+        let r = IoReport::new(1_100, 1_040, 1_000);
+        assert_eq!(r.wasted_bytes, 100);
+        assert!((r.wasted_fraction - 0.1).abs() < 1e-12);
+        assert_eq!((r.duplicate_written_bytes, r.discarded_bytes), (40, 60));
+        let clean = IoReport::new(1_000, 1_000, 1_000);
+        assert_eq!(
+            (
+                clean.wasted_bytes,
+                clean.duplicate_written_bytes,
+                clean.discarded_bytes
+            ),
+            (0, 0, 0)
+        );
+        let short = IoReport::new(10, 10, 0);
+        assert_eq!((short.wasted_bytes, short.wasted_fraction), (10, 0.0));
+    }
+
+    #[test]
+    fn the_setup_report_takes_the_earliest_first_get_across_sources() {
+        use hya_net::telemetry::SourceSetup;
+        let src = |at: Option<f64>| SourceSetup {
+            first_get_issued_s: at,
+            ..SourceSetup::default()
+        };
+        let r = SetupReport::new(0.8, vec![src(Some(0.9)), src(None), src(Some(0.7))]);
+        assert_eq!((r.pre_transfer_s, r.first_get_issued_s), (0.8, Some(0.7)));
+        assert_eq!(SetupReport::new(0.1, vec![]).first_get_issued_s, None);
+    }
+
+    #[test]
+    fn the_default_document_has_no_io_setup_or_steal_object_unless_a_transfer_filled_them() {
+        let doc = serde_json::to_value(stub_outcome()).unwrap();
+        for key in ["io", "setup", "steal"] {
+            assert!(
+                doc.get(key).is_none(),
+                "{key} leaked into the default document"
+            );
+        }
+        let with = Outcome {
+            io: Some(IoReport::new(2, 2, 2)),
+            setup: Some(SetupReport::new(0.0, vec![])),
+            ..stub_outcome()
+        };
+        let doc = serde_json::to_value(with).unwrap();
+        assert_eq!(doc["io"]["payload_bytes_read"], 2);
+        assert!(doc["setup"]["sources"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn no_steal_variable_selects_the_compiled_in_default() {
+        assert_eq!(steal_env(None, None, None, None), Ok(None));
+    }
+
+    #[test]
+    fn a_variable_overrides_only_the_switch_it_names() {
+        use hya_core::sched::{ProfitTest, StealConfig, StealPolicy};
+        let base = StealConfig::default();
+        let got = steal_env(Some("eta"), None, None, None).unwrap().unwrap();
+        assert_eq!(
+            got,
+            StealConfig {
+                idle: StealPolicy::Eta,
+                ..base
+            }
+        );
+        let got = steal_env(None, Some("off"), None, None).unwrap().unwrap();
+        assert_eq!(
+            got,
+            StealConfig {
+                divergence: false,
+                ..base
+            }
+        );
+        let got = steal_env(None, None, Some("PAIR"), None).unwrap().unwrap();
+        assert_eq!(
+            got,
+            StealConfig {
+                profit: ProfitTest::Pair,
+                ..base
+            }
+        );
+        let got = steal_env(None, None, None, Some("0.25")).unwrap().unwrap();
+        assert_eq!(
+            got,
+            StealConfig {
+                deadband_alpha: 0.25,
+                ..base
+            }
+        );
+    }
+
+    #[test]
+    fn all_six_variables_compose() {
+        use hya_core::sched::{ProfitTest, StealConfig, StealGate, StealPolicy, StealQuantum};
+        let got = parse_steal_config(
+            Some("off"),
+            Some("on"),
+            Some("global"),
+            Some("0"),
+            Some("rem:2"),
+            Some("auto"),
+        );
+        assert_eq!(
+            got,
+            Ok(Some(StealConfig {
+                idle: StealPolicy::Off,
+                divergence: true,
+                profit: ProfitTest::Global,
+                deadband_alpha: 0.0,
+                gate: StealGate::Rem(2.0),
+                quantum: StealQuantum::Adaptive,
+                min_reduction: Some(0.1),
+            }))
+        );
+    }
+
+    #[test]
+    fn a_mistyped_steal_variable_is_an_error_not_the_default() {
+        let why = steal_env(Some("etta"), None, None, None).unwrap_err();
+        assert!(
+            why.contains("etta") && why.contains("bytes, eta or off"),
+            "{why}"
+        );
+        assert!(steal_env(Some(""), None, None, None).is_err());
+        assert!(steal_env(None, Some("yes"), None, None)
+            .unwrap_err()
+            .contains("on or off"));
+        assert!(steal_env(None, None, Some("local"), None)
+            .unwrap_err()
+            .contains("global or pair"));
+        for bad in ["-0.1", "nan", "inf", "x", ""] {
+            assert!(steal_env(None, None, None, Some(bad)).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_steal_report_splits_divergence_idle_and_queue_only_steals() {
+        use hya_core::sched::{Stats, StealConfig};
+        let counters = StealCounters::default();
+        counters.observe(&Stats {
+            repairs: 9,
+            idle_steals: 5,
+            queue_steals: 3,
+            queue_only_steals: 2,
+            shrinks: 7,
+            ..Stats::default()
+        });
+        counters.observe(&Stats {
+            repairs: 4,
+            idle_ticks: 40,
+            idle_ticks_no_victim: 25,
+            idle_ticks_taker_blocked: 3,
+            idle_ticks_declined: 7,
+            idle_seconds_no_victim: 0.5,
+            idle_seconds_taker_blocked: 0.06,
+            idle_seconds_declined: 0.14,
+            idle_ticks_gated: 6,
+            idle_seconds_gated: 0.12,
+            gated_repair_ticks: 2,
+            ..Stats::default()
+        });
+        let r = counters.report(StealConfig::v2(), 100_000_000, 4);
+        assert_eq!((r.quantum.as_str(), r.quantum_bytes), ("65536", 65_536));
+        let small = counters.report(
+            StealConfig {
+                quantum: hya_core::sched::StealQuantum::Adaptive,
+                ..StealConfig::v2()
+            },
+            1_000_000,
+            4,
+        );
+        assert_eq!(
+            (small.quantum.as_str(), small.quantum_bytes),
+            ("auto", 4096)
+        );
+        assert_eq!((r.gate.as_str(), r.gated_repair_ticks), ("off", 2));
+        assert_eq!(
+            (r.policy.as_str(), r.divergence.as_str(), r.profit.as_str()),
+            ("eta", "on", "pair")
+        );
+        assert_eq!((r.steals, r.divergence_steals, r.idle_steals), (9, 4, 5));
+        assert_eq!((r.queue_steals, r.queue_only_steals, r.shrinks), (3, 2, 7));
+        assert!(r.shrink_emitted);
+        assert_eq!(
+            r.idle,
+            IdleReport {
+                ticks: 40,
+                no_victim_ticks: 25,
+                taker_blocked_ticks: 3,
+                declined_ticks: 7,
+                no_victim_s: 0.5,
+                taker_blocked_s: 0.06,
+                declined_s: 0.14,
+                gated_ticks: 6,
+                gated_s: 0.12,
+            }
+        );
+        assert!(
+            !StealCounters::default()
+                .report(StealConfig::shipped(), 1, 1)
+                .shrink_emitted
+        );
+    }
+
+    fn record(out: &Path, body: &[u8], held: (u64, u64), url: String) {
+        Sidecar {
+            size: body.len() as u64,
+            validator: Some("\"origin\"".into()),
+            done: vec![held],
+            url,
+        }
+        .save(out)
+        .unwrap();
+    }
+
+    /// The record used to be believed on its own, so the spans it listed were
+    /// never fetched and the finished file had zeros there.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_resume_record_without_its_bytes_starts_over() {
+        let body = patterned(300_000);
+        let (port, _) = spawn_origin(body.clone(), OriginOpts::default()).await;
+        for (tag, left_on_disk, resume) in [
+            ("missing", None, true),
+            ("missing_plain", None, false),
+            ("truncated", Some(50_000), true),
+        ] {
+            let dir = scratch_dir(tag);
+            let out = dir.join("obj.bin");
+            if let Some(n) = left_on_disk {
+                std::fs::write(&out, &body[..n]).unwrap();
+            }
+            let mut job = job_at(port, "/obj.bin", Some(out.clone()));
+            record(&out, &body, (0, 200_000), job.urls[0].clone());
+            job.resume = resume;
+            let o = run(job).await;
+            assert!(o.ok, "{tag}: {:?}", o.note);
+            assert_eq!(o.resumed_from, 0, "{tag}");
+            assert!(std::fs::read(&out).unwrap() == *body, "{tag}: wrong bytes");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_offset_to_continue_from_keeps_what_is_before_it() {
+        const FROM: usize = 120_000;
+        let body = patterned(300_000);
+        let (port, _) = spawn_origin(body.clone(), OriginOpts::default()).await;
+        let dir = scratch_dir("continue_at");
+        let out = dir.join("obj.bin");
+        let from = |args: &[&str]| {
+            let mut line = vec!["hydra", "--continue", "--start-pos", "120000", "-q"];
+            line.extend(args);
+            let name = out.to_string_lossy().into_owned();
+            line.extend(["-O", &name]);
+            let url = format!("http://127.0.0.1:{port}/obj.bin");
+            Job::from_cli(&cli(&line), vec![url], &cancel_flag()).unwrap()
+        };
+
+        let mut mine = vec![b'#'; FROM];
+        mine.extend_from_slice(b"overwritten");
+        std::fs::write(&out, &mine).unwrap();
+        let o = run(from(&[])).await;
+        assert!(o.ok, "{:?}", o.note);
+        let got = std::fs::read(&out).unwrap();
+        assert_eq!(got.len(), body.len());
+        assert!(got[..FROM].iter().all(|&b| b == b'#'), "the prefix moved");
+        assert!(got[FROM..] == body[FROM..], "the rest is wrong");
+
+        std::fs::write(&out, b"short").unwrap();
+        let o = run(from(&[])).await;
+        assert!(!o.ok);
+        assert!(o.note.unwrap().contains("holds only 5 bytes"));
+        assert_eq!(std::fs::read(&out).unwrap(), b"short");
+
+        std::fs::remove_file(&out).unwrap();
+        let o = run(from(&[])).await;
+        assert!(!o.ok);
+        assert!(!out.exists(), "a refusal must not leave a file");
+
+        let piped = from(&["--stdout"]);
+        assert_eq!(piped.range, Some(RangeSpec::From(FROM as u64)));
+        assert_eq!(piped.continue_at, None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_prefix_must_exist_and_fit_inside_the_object() {
+        let dir = scratch_dir("prefix");
+        let f = dir.join("f");
+        std::fs::write(&f, [0; 10]).unwrap();
+        assert_eq!(check_prefix(&f, 10, 10, true), Ok(()));
+        for (n, size, ranges, why) in [
+            (11, 20, true, "holds only 10"),
+            (9, 8, true, "only 8 bytes"),
+            (5, 20, false, "byte ranges"),
+        ] {
+            let e = check_prefix(&f, n, size, ranges).unwrap_err();
+            assert!(e.contains(why), "{e}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Ranges stop working, or the object is replaced, after the transfer has
+    /// begun. One plain request still delivers it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_source_that_stops_honouring_ranges_is_read_in_one_request() {
+        let body = patterned(3_000_000);
+        for (tag, opts) in [
+            (
+                "ignores",
+                OriginOpts {
+                    ranges_until: Some(1),
+                    ..Default::default()
+                },
+            ),
+            (
+                "replaced",
+                OriginOpts {
+                    retagged_ranges: true,
+                    ..Default::default()
+                },
+            ),
+        ] {
+            let (port, _) = spawn_origin(body.clone(), opts).await;
+            let dir = scratch_dir(tag);
+            let out = dir.join("obj.bin");
+            let mut job = job_at(port, "/obj.bin", Some(out.clone()));
+            job.conns = Some(4);
+            let mut partial = job.clone();
+            let o = run(job).await;
+            assert!(o.ok, "{tag}: {:?}", o.note);
+            assert!(std::fs::read(&out).unwrap() == *body, "{tag}");
+            assert!(Sidecar::load(&out).is_none(), "{tag}");
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "{tag}");
+
+            partial.range = Some(RangeSpec::Closed(1_000_000, 2_999_998));
+            partial.force = true;
+            let o = run(partial).await;
+            assert!(!o.ok, "{tag}: a span cannot be cut from a whole stream");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn a_whole_restart_is_only_offered_where_it_can_be_checked() {
+        use hya_net::RangeFault::{Ignored, ObjectChanged, Short};
+        let job = default_job();
+        assert!(can_restart_whole(&job, false, ObjectChanged));
+        assert!(!can_restart_whole(&job, true, ObjectChanged));
+        assert!(!can_restart_whole(&job, false, Short { got: 1, asked: 2 }));
+        let attested = |digest: Option<&str>| Job {
+            attested: Some(crate::metalink::Attested {
+                size: 1,
+                digest: digest.map(str::to_string),
+                pieces: None,
+                origin: "m".into(),
+            }),
+            ..default_job()
+        };
+        let fault = Ignored { from: 1 };
+        assert!(!can_restart_whole(&attested(None), false, fault));
+        let job = attested(Some("sha256:ab"));
+        assert!(can_restart_whole(&job, false, fault));
+        let next = whole_in_one_request(&job, PathBuf::from("o"));
+        assert_eq!(next.checksum.as_deref(), Some("sha256:ab"));
+        assert_eq!(next.output.as_deref(), Some(Path::new("o")));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_null_device_discards_and_other_devices_are_refused() {
+        let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
+        let a = cli(&["hydra", "-O", null, "http://h/a"]);
+        let j = Job::from_cli(&a, Vec::new(), &cancel_flag()).unwrap();
+        assert!(j.no_save);
+
+        let dir = scratch_dir("not_a_file");
+        let o = run(job_at(9, "/a", Some(dir.clone()))).await;
+        assert!(o.note.unwrap().contains("not a regular file"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

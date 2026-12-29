@@ -1,28 +1,20 @@
 [workspace]
-members = ["crates/hydra-core", "crates/hydra-net", "crates/hydra-stream", "crates/hydra-ffi", "crates/hydra-cli", "crates/hydra-gui", "crates/hydra-host", "crates/hydra-updater", "crates/hydra-plugin-api", "crates/hydra-plugin", "crates/hydra-plugin-sdk", "crates/hydra-plugin-cli"]
+members = ["crates/hydra-core", "crates/hydra-net", "crates/hydra-ffi", "crates/hydra-cli"]
 resolver = "2"
 
 [workspace.package]
-# The product version: hya-cli, hya-gui and hya-host inherit this via
-# `version.workspace = true` and move together as one "Hydra Download
-# Manager" release. The library crates (hya-core, hya-net) do NOT inherit
-# it — each carries its own version in its manifest and bumps independently
-# on its own semver cadence.
-version = "1.2.2"
+# The product version, which hya-cli inherits via `version.workspace = true`.
+# The library crates (hya-core, hya-net, hya-ffi) each carry their own version
+# and bump independently on their own semver cadence.
+version = "2.0.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/ja7ad/hydra"
-homepage = "https://hydra.javad.dev"
+repository = "https://github.com/Sensifai-BV/hydra"
+homepage = "https://hydra.sensifai.com"
 
 [workspace.dependencies]
 hya-core = { path = "crates/hydra-core" }
 hya-net = {  path = "crates/hydra-net" }
-# HLS/DASH manifests and segment assembly. Depends on nothing of Hydra's, so
-# both the GPL binaries and a permissive consumer can use it.
-hya-stream = { path = "crates/hydra-stream" }
-# In-process update machinery shared by the GUI (startup check + download) and
-# the CLI (`hydra update`); also builds the `hydra-updater` finisher binary.
-hya-updater = { path = "crates/hydra-updater" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "fs", "sync", "signal"] }
 clap = { version = "4", features = ["derive"] }
 # Shell completion-script generation for `hydra completions` (bash, zsh, fish,
@@ -36,17 +28,14 @@ sha2 = "0.11"
 # magnitude above the network rates the scheduler works at, so hashing every
 # chunk is free relative to the transfer.
 blake3 = "1"
-# Reed-Solomon over GF(2^16): the at-rest parity path only (docs/INTEGRITY.md).
+# Reed-Solomon over GF(2^16): the at-rest parity path only.
 # GF(2^16) rather than a GF(2^8) codec because the latter caps at n = 255 shards.
 reed-solomon-simd = "3"
 # Digest algorithms servers actually advertise. md5 is obsolete for security but is
 # what Content-MD5 and x-goog-hash carry, so verifying against them needs it.
 md-5 = "0.11"
 sha1 = "0.11"
-# HLS AES-128: the segments are AES-128-CBC with a key the playlist names
-# and fetches over the same authenticated session. Ordinary content
-# protection, not DRM — and audited implementations, because hand-rolling a
-# block cipher is how you get a subtly wrong one.
+# The block cipher under Chromium's cookie encryption, below.
 aes = "0.9"
 cbc = { version = "0.2", features = ["block-padding"] }
 # Browser cookie import. Chromium encrypts every cookie value at rest, so
@@ -61,7 +50,6 @@ aes-gcm = { version = "0.11", default-features = false, features = ["aes", "allo
 # SIMD byte search with runtime dispatch (AVX2/SSE2 on x86-64, NEON on aarch64)
 # and a scalar fallback. Used by the protocol framing paths.
 memchr = "2"
-anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # TLS. `ring` rather than the default provider so the build stays offline-friendly
@@ -73,24 +61,6 @@ rustls-pki-types = "1"
 # Benchmark harness. `default-features = false` drops the plotters/rayon tree:
 # the suite reports to stdout and JSON, and nothing here renders SVGs.
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
-
-# iced 0.14 from our fork, for tiny-skia fixes upstream has not released yet
-# (branch `hydra-0.14`, one commit per fix on top of upstream `0.14`). Every
-# iced crate is patched: patching only some would link two `iced_core`s.
-# `cargo update -p iced` picks up new commits on the branch.
-[patch.crates-io]
-iced = { git = "https://github.com/ja7ad/iced", branch = "hydra-0.14" }
-iced_core = { git = "https://github.com/ja7ad/iced", branch = "hydra-0.14" }
-iced_debug = { git = "https://github.com/ja7ad/iced", branch = "hydra-0.14" }
-iced_futures = { git = "https://github.com/ja7ad/iced", branch = "hydra-0.14" }
-iced_graphics = { git = "https://github.com/ja7ad/iced", branch = "hydra-0.14" }
-iced_program = { git = "https://github.com/ja7ad/iced", branch = "hydra-0.14" }
-iced_renderer = { git = "https://github.com/ja7ad/iced", branch = "hydra-0.14" }
-iced_runtime = { git = "https://github.com/ja7ad/iced", branch = "hydra-0.14" }
-iced_tiny_skia = { git = "https://github.com/ja7ad/iced", branch = "hydra-0.14" }
-iced_wgpu = { git = "https://github.com/ja7ad/iced", branch = "hydra-0.14" }
-iced_widget = { git = "https://github.com/ja7ad/iced", branch = "hydra-0.14" }
-iced_winit = { git = "https://github.com/ja7ad/iced", branch = "hydra-0.14" }
 
 [workspace.lints.clippy]
 # The scheduler does real arithmetic on measured quantities; these lints fight it.

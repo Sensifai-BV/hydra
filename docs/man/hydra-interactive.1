@@ -2,7 +2,7 @@
 .TH HYDRA\-INTERACTIVE 1 "2026-08-17" "hydra" "User Commands"
 .
 .SH NAME
-hydra-interactive \- download manager with a persistent queue
+hydra-interactive \- download queue that survives the session
 .
 .SH SYNOPSIS
 .B hydra interactive
@@ -29,6 +29,15 @@ swallows the word "interactive" as a URL.
 .
 .SH OPTIONS
 .TP
+.BI \-b "\fR, \fP" \-\-batch\-file " FILE"
+Add the URLs in FILE, one per line;
+.B \-
+reads standard input.
+Blank lines and lines that start with
+.B #
+are skipped.
+A line that is not a URL ends the command before anything is queued.
+.TP
 .BI \-\-queue\-file " FILE"
 Queue file.
 Defaults to a per-user state directory \(em see
@@ -38,7 +47,8 @@ Defaults to a per-user state directory \(em see
 Work the queue with no screen, one log line per event, checkpointing the
 queue on start and every 2 seconds.
 .TP
-\fB\-n\fI N\fR, \fB\-\-max\-active\fI N\fR How many transfers run at once.
+\fB\-n\fI N\fR, \fB\-\-max\-active\fI N\fR
+How many transfers run at once.
 Default 2.
 Adjustable live with
 .B +

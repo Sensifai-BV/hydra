@@ -4,9 +4,6 @@
 |---|---|---|
 | `hydra-cli` (the `hydra` binary) | `GPL-3.0-or-later` | The product surface. Copyleft here means a modified hydra distributed to users must ship its source. |
 | `hydra-core` | `MIT OR Apache-2.0` | An I/O-free scheduler built to be depended on. |
-| `hya-plugin-api`, `hya-plugin-sdk` | `MIT OR Apache-2.0` | Shared contracts and guest SDKs for independently licensed plugins. |
-| `hya-plugin` | `MIT OR Apache-2.0` | Embeddable host, with no GPL application dependencies. |
-| `hya-plugin-cli` | `MIT OR Apache-2.0` | Standalone authoring tools and bundled SDK sources. |
 | `hya-net` | `MIT OR Apache-2.0` | Transport, same reasoning. |
 | `hya-ffi` (`libhydra`) | `MIT OR Apache-2.0` | The embeddable C ABI. Its entire purpose is being linked into somebody else's application. |
 
@@ -33,9 +30,8 @@ program or a Flutter plugin; a copyleft `libhydra` would propagate into every
 one of those and there would be no reason for the crate to exist. Two
 consequences follow, and both are load-bearing rather than incidental:
 
-* **`hya-ffi` must never depend on `hya-cli`, `hya-gui` or `hya-host`.** Those
-  are GPL, and a single such dependency would relicense the embeddable library
-  by accident. The dependency direction is `hya-ffi -> {hya-core, hya-net}` and
+* **`hya-ffi` must never depend on `hya-cli`.** That crate is GPL, and the
+  dependency would relicense the embeddable library by accident. The dependency direction is `hya-ffi -> {hya-core, hya-net}` and
   nothing else from this workspace.
 * **A libhydra distribution is a different artifact from a hydra distribution.**
   A package containing `libhydra.a` and `include/hydra.h` carries the MIT/Apache
@@ -70,7 +66,7 @@ ever actually deployed as a service others reach over a network.
 
 ## Third-party terms
 
-Every one of the 109 crates linked into the binary is permissively licensed;
+Every one of the 139 crates linked into the binary is permissively licensed;
 there is no copyleft crate in the graph, so nothing external constrains the
 choice above. Four carry terms worth reading individually — `ring`,
 `webpki-roots`, `unicode-ident`, `reed-solomon-simd` — and they are annotated in

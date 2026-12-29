@@ -10,7 +10,7 @@
 # crate stands against crates.io — the same comparison the check job makes.
 
 # crates.io name -> manifest directory: crates/hydra-core holds the hya-core
-# crate, crates/hydra-net holds hya-net, crates/hydra-stream holds hya-stream.
+# crate, crates/hydra-net holds hya-net.
 crate_dir() {
   echo "hydra-${1#hya-}"
 }
@@ -39,7 +39,7 @@ sparse_index_url() {
 
 # crates.io asks for a descriptive user agent on index requests.
 crate_user_agent() {
-  echo "hydra-release-ci ($1 $2; +https://github.com/ja7ad/hydra)"
+  echo "hydra-release-ci ($1 $2; +https://github.com/Sensifai-BV/hydra)"
 }
 
 is_indexed() {
@@ -82,7 +82,7 @@ version_gt() {
 # would otherwise need the pin bumped in lockstep with every hya-core/hya-net
 # version change). The publish job stamps the pin in here instead, against its
 # own ephemeral checkout right before publishing the dependent crates
-# (hya-net, hya-stream) — nothing is committed back.
+# (hya-net) — nothing is committed back.
 pin_workspace_dependency_version() {
   local name="$1" dir version
   dir=$(crate_dir "$name")
@@ -105,7 +105,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
 
   status=0
   printf '%-10s %-12s %-12s %s\n' CRATE MANIFEST REGISTRY STATUS
-  for crate in hya-core hya-net hya-stream hya-plugin-api hya-plugin-sdk hya-plugin; do
+  for crate in hya-core hya-net; do
     version=$(crate_version "$crate")
     latest=$(latest_indexed_version "$crate")
     if [ -z "$latest" ]; then

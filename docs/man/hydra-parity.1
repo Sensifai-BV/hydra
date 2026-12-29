@@ -48,9 +48,7 @@ Without them there is no repair, because a decoder cannot tell a corrupt
 shard from a good one.
 There is no mode that guesses them, and positions are only accepted from a
 manifest read off a
-.I local path
-\(em the trusted level in
-.IR docs/INTEGRITY.md " \(sc1."
+.IR "local path" .
 .
 .SH make
 Generate parity for
@@ -163,7 +161,7 @@ Protect an archived file whose source is gone:
 .PP
 .RS 4
 .nf
-hydra \-\-emit\-manifest cold.json \-O cold.bin https://example.com/cold.bin
+hydra \-\-emit\-manifest cold.json \-o cold.bin https://example.com/cold.bin
 hydra parity make cold.bin \-\-manifest cold.json \e
       \-\-parity 3 \-\-out /other\-disk/cold.parity
 .fi
@@ -181,5 +179,3 @@ hydra parity repair cold.bin \-\-manifest cold.json
 .SH SEE ALSO
 .BR hydra (1),
 .BR hydra\-checksum (1)
-.PP
-.IR docs/INTEGRITY.md .

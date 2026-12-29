@@ -6,4 +6,4 @@ Disallow: /ffi/
 Disallow: /man/
 Disallow: /testing/
 
-Sitemap: https://hydra.javad.dev/sitemap.xml
+Sitemap: https://hydra.sensifai.com/sitemap.xml

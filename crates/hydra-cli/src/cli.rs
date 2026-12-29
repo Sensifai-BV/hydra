@@ -181,34 +181,6 @@ fn parse_seconds(s: &str) -> Result<f64, String> {
     }
 }
 
-/// Container for a downloaded stream.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, clap::ValueEnum)]
-pub enum Container {
-    Mkv,
-    Webm,
-    /// MP4, remuxed through ffmpeg when the segments are MPEG-TS.
-    Mp4,
-    /// The assembled MPEG transport stream, no ffmpeg needed.
-    Ts,
-}
-
-impl Container {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Container::Mp4 => "mp4",
-            Container::Mkv => "mkv",
-            Container::Webm => "webm",
-            Container::Ts => "ts",
-        }
-    }
-}
-
-impl std::fmt::Display for Container {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
 impl Cli {
     /// The `Authorization: Basic` line `--user`/`--password` ask for, if any.
     pub fn basic_auth_header(&self) -> Option<String> {
@@ -329,52 +301,18 @@ pub enum UrlMode {
     Queue,
 }
 
-/// # Short flags where wget and curl disagree
+/// The engine's own options.
 ///
-/// wget and curl assign incompatible meanings to 15 of 19 common short flags, so no
-/// single namespace can be compatible with both. `--compat=wget|curl` exists for exact
-/// fidelity to either. Native mode still needs *an* assignment, and the rule used here
-/// is: **whichever tool's meaning is expressible in a downloader that does not crawl
-/// and does not upload wins the letter; the other meaning is reachable only under its
-/// own personality.**
+/// What a user types is read by [`crate::transfer`], or rewritten by
+/// [`crate::compat`] in wget mode, and reaches this parser as long options.
 ///
-/// That rule decides every case without a coin flip:
-///
-/// | Flag | wget | curl | Native | Why |
-/// |---|---|---|---|---|
-/// | `-O` | output file | remote-name | **wget** | naming the output is the common need; curl's is `--remote-name` |
-/// | `-o` | log file | output file | **wget** | `-O` is already the output; two spellings for it would be a trap |
-/// | `-c` | continue | — | **wget** | curl spells it `-C -`, which `--compat=curl` accepts |
-/// | `-q` | quiet | — | **wget** | curl's `-s` also maps to quiet |
-/// | `-H` | span-hosts (crawl) | header | **curl** | hydra does not crawl, so the letter is free |
-/// | `-U` | user-agent | — | **wget** | curl's `-A` is a visible alias, so both work |
-/// | `-A` | accept-list (crawl) | user-agent | **curl** | crawl filters are meaningless here |
-/// | `-t` | tries | — | **wget** | curl has no short form for retries |
-/// | `-T` | timeout | upload-file | **wget** | hydra never uploads |
-/// | `-r` | recursive (crawl) | range | **curl** | hydra does not crawl |
-/// | `-L` | relative-only (crawl) | follow redirects | **curl** | only one is meaningful |
-/// | `-i` | input file | include headers | **curl** | see the clustering rule below |
-/// | `-N` | timestamping | — | **wget** | curl's `-R` also maps to remote-time |
-/// | `-P` | directory-prefix | proxytunnel | **wget** | there is no tunnel flag to name |
-/// | `-x` | force-directories | proxy | **curl** | directory forcing does not apply |
-///
-/// A second criterion overrides the first when they disagree: **a short flag that
-/// takes a value cannot be clustered, so when one tool's meaning is boolean and the
-/// other's takes a value, the boolean wins the letter.** `-i` is the case that proves
-/// it. curl's `-i` is boolean, so `curl -iv` means include-headers plus verbose; wget's
-/// `-i` takes a filename. Assigning wget's meaning made `hydra -iv <url>` parse `v` as
-/// an input filename and fail with "cannot read --input-file v" — a silent
-/// misinterpretation rather than an error about the flag. `--input-file` therefore has
-/// no short form in native mode; `--compat=wget` still accepts `-i FILE`.
-///
-/// Under `--compat=wget` or `--compat=curl` the source tool's meaning always applies,
-/// and a flag that cannot be honoured is refused with a reason rather than silently
-/// ignored — an ignored `--limit-rate` can saturate a metered link.
+/// A short flag that takes a value cannot be clustered, so `-i` has to stay
+/// boolean: when it took a file name, `hydra -iv URL` read `v` as that file.
 #[derive(Parser, Debug)]
 #[command(
     name = "hydra",
     version,
-    // wget and curl both take the last of a repeated valued flag (`-o a -o b`),
+    // wget takes the last of a repeated valued flag (`-o a -o b`),
     // and so does every wrapper that prepends its own flags to a command the
     // user already wrote. Refusing the repeat fails scripts the real tools run.
     args_override_self = true,
@@ -416,22 +354,15 @@ pub enum UrlMode {
       hydra interactive                                      queue manager\n  \
       hydra bench --real                                     measure against a real network\n\n\
     COMPATIBILITY:\n  \
-      wget and curl disagree on 15 of 19 common short flags (-O, -o, -c, -q, -H, -U,\n  \
-      -t, -T, -r, -A, -L, -i, -N, -P, -x), so one namespace cannot serve both.\n  \
-      Pick a dialect with --compat=wget|curl, or install named entry points:\n    \
-        hydra compat-link --dry-run    show where the wget/curl links would go\n    \
-        hydra compat-link              create them next to this binary\n  \
-      The dialect comes from the name the binary is invoked as, so a link works\n  \
-      only from a directory on $PATH that comes BEFORE the real curl/wget --\n  \
-      compat-link checks that and says so. `ln -s hydra curl` does the same\n  \
-      thing by hand, but only reaches hydra as ./curl unless that holds.\n  \
+      wget gives most short letters another meaning, so its command line is read\n  \
+      only on request: with --compat=wget, or through a link named wget:\n    \
+        hydra compat-link --dry-run    show where the link would go\n    \
+        hydra compat-link              create it next to this binary\n  \
+      The link works only from a directory on $PATH that comes BEFORE the real\n  \
+      wget -- compat-link checks that and says so.\n  \
       Flags hydra cannot honour are REFUSED with a reason, never ignored."
 )]
 pub struct Cli {
-    /// Use a localhost HTTP plugin catalog for isolated debug E2E tests.
-    #[cfg(debug_assertions)]
-    #[arg(long, global = true)]
-    pub debug_plugin_catalog: Option<String>,
     /// URLs to download.
     ///
     /// Several URLs mean several FILES by default (`--mode same|queue`). Pass `--mirrors`
@@ -439,89 +370,14 @@ pub struct Cli {
     /// across them.
     #[arg(value_name = "URL")]
     pub urls: Vec<String>,
-    /// Bypass installed resolver plugins.
-    #[arg(long)]
-    pub no_plugins: bool,
-    /// Use only this installed plugin.
-    #[arg(long, conflicts_with = "no_plugins")]
-    pub plugin: Option<String>,
-    /// Print the resolved track list without downloading.
-    #[arg(long)]
-    pub list_tracks: bool,
-    /// Audio selection: best, none, or a track ID.
-    #[arg(long, default_value = "best")]
-    pub audio: String,
-    /// Download audio only from plugin media plans.
-    #[arg(long)]
-    pub extract_audio: bool,
-    /// Convert extracted audio through ffmpeg.
-    #[arg(long, requires = "extract_audio", value_parser = ["mp3", "m4a", "opus", "flac", "wav"])]
-    pub audio_format: Option<String>,
-    /// Use flags and defaults without interactive plugin track selection.
-    #[arg(long)]
-    pub no_input: bool,
-    /// Subtitle languages to download as sidecars.
-    #[arg(long, value_delimiter = ',')]
-    pub subs: Vec<String>,
-    /// Explicit plugin track IDs.
-    #[arg(long = "track", value_delimiter = ',')]
-    pub tracks: Vec<String>,
-
-    /// Preferred rendition height for an HLS/DASH stream, e.g. `--quality 720`.
-    ///
-    /// The nearest rendition at or below it is used — never a larger one, so
-    /// asking for 720 on a ladder that only has 1080 gives you the smallest
-    /// available rather than a surprise 4K download.
-    #[arg(long = "quality", value_name = "HEIGHT")]
-    pub quality: Option<u32>,
-
-    /// Container for a downloaded stream: `mp4` (default) or `ts`.
-    ///
-    /// MPEG-TS segments become MP4 through ffmpeg when it is installed;
-    /// without it, ask for `ts` and get the assembled transport stream.
-    #[arg(long = "container", value_name = "FMT", default_value_t = Container::Mp4)]
-    pub container: Container,
-
-    /// Report what the server says about a URL, then exit.
-    ///
-    /// For an ordinary object that is its size, type, and modification date;
-    /// for a stream manifest it is the renditions on offer. Nothing is
-    /// downloaded either way.
-    ///
-    /// Kept separate from `--list-streams` because the two differ on what a
-    /// URL that is NOT a manifest means: here it is an ordinary answer,
-    /// there it is a failed premise.
-    #[arg(long = "inspect")]
-    pub inspect: bool,
-
-    /// List the renditions a stream manifest offers, then exit.
-    ///
-    /// A manifest is a few kilobytes, so this is the cheap way to see what a
-    /// `--quality` is choosing between. A URL that turns out not to be a
-    /// manifest is an error, not an invitation to download it.
-    #[arg(long = "list-streams")]
-    pub list_streams: bool,
 
     /// List the files inside a ZIP archive, then exit. Nothing is downloaded.
     ///
     /// ZIP keeps its index at the end of the file, so the listing costs one
-    /// probe and one small ranged GET whatever the archive's size — the
-    /// same peek the GUI's Preview button makes. ZIP only: RAR and 7z lay
+    /// probe and one small ranged GET whatever the archive's size. ZIP only: RAR and 7z lay
     /// their indexes out differently.
     #[arg(long = "preview")]
     pub preview: bool,
-
-    /// Record a LIVE stream for this many seconds, then finish the file.
-    ///
-    /// A live stream has no end of its own, so without this the only way to
-    /// stop is Ctrl-C. Either way the result is a complete, playable file —
-    /// stopping a recording is not an interruption, it is the end of it.
-    #[arg(
-        long = "record-seconds",
-        value_name = "SECONDS",
-        value_parser = clap::value_parser!(u64).range(1..)
-    )]
-    pub record_seconds: Option<u64>,
 
     /// Write output to this file (`-O`).
     #[arg(short = 'O', long = "output", value_name = "FILE")]
@@ -601,18 +457,18 @@ pub struct Cli {
     pub header_queries: Vec<String>,
 
     /// Send these cookies: a literal `name=value; name2=value2`, or the path
-    /// of a Netscape `cookies.txt` file (`-b`, curl's `--cookie`).
+    /// of a Netscape `cookies.txt` file (`-b`).
     ///
-    /// Which one it is follows curl's rule — an argument containing `=` is a
+    /// Which one it is follows one rule — an argument containing `=` is a
     /// cookie string, anything else is a filename — because that is what every
     /// script already written against `-b` expects.
     #[arg(short = 'b', long = "cookie", value_name = "DATA|FILE")]
     pub cookie: Option<String>,
 
     /// Read cookies from FILE before the first request and write the jar back
-    /// to it at the end (curl's `--cookie-jar`).
+    /// to it at the end.
     ///
-    /// Both directions, unlike curl's write-only `-c`: a jar that is read as
+    /// Both directions: a jar that is read as
     /// well as written is what makes a rotating session survive between runs,
     /// which is the whole reason to keep one on disk. `--load-cookies` and
     /// `--save-cookies` name one direction each when that is what is wanted.
@@ -759,7 +615,7 @@ pub struct Cli {
     ///
     /// Off by default, because it is not free: hashing costs a pass over every byte,
     /// and on a CPU without the SHA extensions that is several seconds per gigabyte
-    /// spent on a figure nobody asked for. `curl` and `wget` never offer it and never
+    /// spent on a figure nobody asked for. `wget` never offers it and never
     /// pay for it. Ask for it when you want it.
     ///
     /// Verification does not need this flag and never did: `--checksum` and a digest
@@ -805,7 +661,7 @@ pub struct Cli {
     #[arg(long = "adaptive", conflicts_with = "no_probe")]
     pub adaptive: bool,
 
-    /// Command-line dialect: native, wget, or curl. Also inferred from the name
+    /// Command-line dialect: native or wget. Also inferred from the name
     /// the binary is invoked as.
     #[arg(long = "compat", value_name = "DIALECT")]
     pub compat: Option<String>,
@@ -814,9 +670,9 @@ pub struct Cli {
     #[arg(long = "stdout")]
     pub stdout: bool,
 
-    /// Name the output from the URL's last path component (curl's `-O`).
+    /// Name the output from the URL's last path component.
     ///
-    /// Already the default when no `-O FILE` is given; accepted so curl
+    /// Already the default when no `-O FILE` is given; accepted so
     /// scripts run unchanged.
     #[arg(long = "remote-name")]
     pub remote_name: bool,
@@ -871,10 +727,10 @@ pub struct Cli {
     #[arg(long = "start-pos", value_name = "OFFSET")]
     pub start_pos: Option<u64>,
 
-    /// Exit non-zero on an HTTP error without writing a file (curl's `-f`).
+    /// Exit non-zero on an HTTP error without writing a file.
     ///
     /// Already the default: an error status from the probe is reported and
-    /// nothing is written. Accepted so curl scripts run unchanged.
+    /// nothing is written. Accepted for scripts that pass it.
     #[arg(long = "fail")]
     pub fail: bool,
 
@@ -902,15 +758,15 @@ pub struct Cli {
     #[arg(long = "remote-time", short = 'N')]
     pub remote_time: bool,
 
-    /// Name the output from the server's Content-Disposition header (curl's `-J`).
+    /// Name the output from the server's Content-Disposition header.
     ///
-    /// Without it the name comes from the URL, as wget and curl do by default.
+    /// Without it the name comes from the URL.
     /// An explicit `-O` always wins.
     #[arg(long = "content-disposition")]
     pub content_disposition: bool,
 
-    /// Follow redirects (curl's `-L`). Always on; `--max-redirs` bounds it.
-    /// Accepted so curl scripts run unchanged.
+    /// Follow redirects. Always on; `--max-redirs` bounds it.
+    /// Accepted for scripts that pass it.
     #[arg(long = "location", short = 'L')]
     pub location: bool,
 
@@ -967,7 +823,7 @@ pub struct Cli {
     pub connect_timeout: Option<f64>,
 
     /// HTTP Basic credentials, `USER:PASSWORD` or just `USER` with
-    /// `--password` (curl's `-u`, wget's `--user`).
+    /// `--password` (wget's `--user`).
     ///
     /// `http://user:pass@host/` in the URL means the same thing. Sent to the
     /// host named on the command line and dropped on a redirect elsewhere.
@@ -990,8 +846,8 @@ pub struct Cli {
     #[arg(long = "etag-save", value_name = "FILE")]
     pub etag_save: Option<PathBuf>,
 
-    /// Retrieve several URLs concurrently (curl's `-Z`). Already the default
-    /// (`--mode same`); accepted so curl scripts run unchanged.
+    /// Retrieve several URLs concurrently. Already the default
+    /// (`--mode same`); accepted for scripts that pass it.
     #[arg(long = "parallel", short = 'Z')]
     pub parallel: bool,
 
@@ -1148,18 +1004,9 @@ pub enum ParityCmd {
 
 #[derive(Subcommand, Debug, Clone)]
 pub enum Command {
-    /// Manage resolver plugins.
-    Plugin {
-        #[command(subcommand)]
-        command: crate::plugins::Command,
-    },
-    /// Full-screen download manager with a queue.
-    ///
-    /// Its options are declared HERE rather than borrowed from the top level: a
-    /// subcommand competing with variadic positional URLs is ambiguous in both
-    /// orders (`hydra interactive --queue-file X` rejects the flag, and
-    /// `hydra --queue-file X URL interactive` swallows the word "interactive" as
-    /// a URL).
+    // Its options are declared here and not borrowed from the top level, where a
+    // subcommand after variadic URLs would be read as one of them.
+    /// Full-screen download queue.
     Interactive {
         /// URLs to enqueue on startup.
         #[arg(value_name = "URL")]
@@ -1178,10 +1025,8 @@ pub enum Command {
 
         /// Work the queue with no screen, one log line per event.
         ///
-        /// This is also how `b` (background) detaches: the UI re-execs itself in this
-        /// mode in a new session, so transfers survive the UI exiting and the terminal
-        /// closing. Without a real process to own them, "background" would just mean
-        /// "stopped", which is what it used to mean.
+        /// The `b` key in the full-screen queue starts this mode in the
+        /// background, so transfers go on after the terminal is closed.
         #[arg(long = "headless")]
         headless: bool,
 
@@ -1259,7 +1104,7 @@ pub enum Command {
 
     /// List the file formats this build recognises, with descriptions.
     ///
-    /// Text by default; `--json` emits the same catalogue for a GUI to render as
+    /// Text by default; `--json` emits the same catalogue for another program to render as
     /// tooltips or a type filter.
     Formats {
         /// Machine-readable output.
@@ -1305,28 +1150,9 @@ pub enum Command {
         bin_name: Option<String>,
     },
 
-    /// Check whether a newer hydra release is available.
+    /// Install the `wget` dialect entry point as a link to this binary.
     ///
-    /// Asks the release API for the latest version and, when it is newer than
-    /// this binary, prints the release notes, the release page, and the direct
-    /// download link for this OS and architecture. It never installs anything:
-    /// the CLI's update story is "here is the link", by design — package
-    /// managers and scripted installs own the actual replacement.
-    Update {
-        /// Machine-readable output.
-        #[arg(long)]
-        json: bool,
-
-        /// Include release candidates: report the newest `-rc` pre-release
-        /// while it is ahead of the latest stable release. Once stable
-        /// catches up, this reports stable again.
-        #[arg(long)]
-        beta: bool,
-    },
-
-    /// Install the `wget` / `curl` dialect entry points as links to this binary.
-    ///
-    /// The dialect is chosen from `argv[0]`, so a link named `wget` or `curl`
+    /// The dialect is chosen from `argv[0]`, so a link named `wget`
     /// pointing here is the whole mechanism. Doing it by hand with `ln -s` is
     /// where it goes wrong: the link lands in the current directory rather than
     /// a `$PATH` one, or the real tool sits in a directory that comes earlier in
@@ -1335,16 +1161,16 @@ pub enum Command {
     /// actually reach hydra.
     ///
     /// Existing files are never replaced without `--force` — the point is not to
-    /// clobber a system `curl`.
+    /// clobber a system `wget`.
     CompatLink {
         /// Where to put the links. Defaults to the directory this binary is in.
         #[arg(long, value_name = "DIR")]
         dir: Option<PathBuf>,
 
-        /// Names to install. Repeatable; defaults to `wget` and `curl`.
+        /// Names to install. Repeatable; defaults to `wget`.
         ///
-        /// `hydra-wget` and `hydra-curl` are recognised too, and are the safe
-        /// choice when the real tools must keep their names.
+        /// `hydra-wget` is recognised too, and is the safe
+        /// choice when the real tool must keep its name.
         #[arg(long = "name", value_name = "NAME")]
         names: Vec<String>,
 
@@ -1566,7 +1392,6 @@ mod tests {
             vec!["hydra", "--max-total-connections", "0", "http://x/f"],
             vec!["hydra", "--parallel-max", "0", "http://x/f"],
             vec!["hydra", "--chunk-size", "0", "http://x/f"],
-            vec!["hydra", "--record-seconds", "0", "http://x/f"],
             vec!["hydra", "--tries", "0", "http://x/f"],
             vec!["hydra", "--limit-rate", "0.5", "http://x/f"],
             vec!["hydra", "--limit-rate", "NaN", "http://x/f"],
@@ -1574,7 +1399,6 @@ mod tests {
             vec!["hydra", "--limit-rate", "0", "http://x/f"],
             vec!["hydra", "--timeout", "nope", "http://x/f"],
             vec!["hydra", "--timeout", "-1", "http://x/f"],
-            vec!["hydra", "--container", "invalid", "http://x/f"],
             vec!["hydra", "--max-filesize", "big", "http://x/f"],
             vec!["hydra", "--json", "--stdout", "http://x/f"],
             vec!["hydra", "--password", "pw", "http://x/f"],
@@ -1587,8 +1411,6 @@ mod tests {
         }
         let ok = Cli::try_parse_from(["hydra", "--max-filesize", "10M", "http://x/f"]).unwrap();
         assert_eq!(ok.max_filesize, Some(10 << 20));
-        let ts = Cli::try_parse_from(["hydra", "--container", "ts", "http://x/f"]).unwrap();
-        assert_eq!(ts.container, Container::Ts);
         let ck = Cli::try_parse_from(["hydra", "checksum", "--no-sidecars", "http://x/f"]).unwrap();
         assert!(matches!(
             ck.command,
@@ -1840,7 +1662,7 @@ mod tests {
         let b = Cli::try_parse_from(["hydra", "formats", "--json", "--category", "video"]).unwrap();
         match b.command {
             Some(Command::Formats { json, category, .. }) => {
-                assert!(json, "a GUI needs the machine-readable form");
+                assert!(json, "--json was not parsed");
                 assert_eq!(category.as_deref(), Some("video"));
             }
             _ => panic!("formats --json did not parse"),
@@ -1913,10 +1735,10 @@ mod tests {
     ///
     /// This is the bug `hydra -iv <url>` hit: `-i` took a value, so `v` became a
     /// filename and the failure was "cannot read --input-file v" rather than anything
-    /// about flags. Any short whose counterpart in curl or wget is boolean must be
+    /// about flags. Any short whose counterpart in other tools is boolean must be
     /// boolean here too, or muscle-memory clustering silently misparses.
     #[test]
-    fn boolean_shorts_cluster_the_way_curl_and_wget_users_expect() {
+    fn boolean_shorts_cluster_as_flags() {
         for cluster in ["-iv", "-vi", "-Sv", "-vv", "-qi", "-Lv", "-fv", "-Nv"] {
             let c = Cli::try_parse_from(["hydra", cluster, "http://x/f"])
                 .unwrap_or_else(|e| panic!("{cluster} must parse as clustered booleans, got: {e}"));
@@ -1929,9 +1751,9 @@ mod tests {
     }
 
     #[test]
-    fn dash_i_means_include_headers_like_curl() {
+    fn dash_i_means_include_headers() {
         let c = Cli::try_parse_from(["hydra", "-i", "http://x/f"]).unwrap();
-        assert!(c.server_response, "-i is curl's include-headers");
+        assert!(c.server_response, "-i includes the headers");
         let both = Cli::try_parse_from(["hydra", "-iv", "http://x/f"]).unwrap();
         assert!(both.server_response && both.verbose > 0);
     }

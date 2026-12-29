@@ -229,7 +229,7 @@ includedir=\${prefix}/include
 
 Name: hydra
 Description: Embeddable multi-source download engine (C ABI over hya-core and hya-net)
-URL: https://github.com/ja7ad/hydra
+URL: https://github.com/Sensifai-BV/hydra
 Version: ${version}
 Cflags: -I\${includedir}
 Libs: -L\${libdir} -lhydra

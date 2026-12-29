@@ -1,14 +1,14 @@
-//! `hydra compat-link`: install the `wget`/`curl` dialect entry points.
+//! `hydra compat-link`: install the `wget` dialect entry point.
 //!
 //! The compatibility layer picks its dialect from `argv[0]` (see [`crate::compat`]),
-//! so a link named `wget` or `curl` pointing at this binary is all it takes. The
-//! help text used to say exactly that — `ln -s hydra curl` — and that command is
+//! so a link named `wget` pointing at this binary is all it takes. The
+//! help text used to say exactly that — `ln -s hydra wget` — and that command is
 //! true but not sufficient, which made it read as broken:
 //!
-//! * `ln -s hydra curl` creates the link in the CURRENT directory. Unless that
-//!   directory is on `$PATH`, typing `curl` still runs `/usr/bin/curl`; only
-//!   `./curl` reaches hydra.
-//! * Even in a `$PATH` directory, the real `curl`/`wget` usually already exists
+//! * `ln -s hydra wget` creates the link in the CURRENT directory. Unless that
+//!   directory is on `$PATH`, typing `wget` still runs `/usr/bin/wget`; only
+//!   `./wget` reaches hydra.
+//! * Even in a `$PATH` directory, the real `wget` usually already exists
 //!   in another one. Whichever directory comes FIRST in `$PATH` wins, so a link
 //!   in `~/.local/bin` is invisible when `/usr/bin` precedes it.
 //! * `ln -s` refuses to overwrite an existing file, so on a machine that already
@@ -17,13 +17,13 @@
 //! None of those are failures of the dialect mechanism, and none of them are
 //! visible from the error the user gets (which is usually no error at all —
 //! just the other tool's output). This module does the link placement and then
-//! answers the question the user actually has: *will typing `curl` now reach
+//! answers the question the user actually has: *will typing `wget` now reach
 //! hydra?* — by resolving the name against `$PATH` the same way the shell does.
 
 use std::path::{Path, PathBuf};
 
-/// The two names the dialect layer recognises without a prefix.
-pub const DEFAULT_NAMES: &[&str] = &["wget", "curl"];
+/// The names installed when none is given.
+pub const DEFAULT_NAMES: &[&str] = &["wget"];
 
 /// What creating one link would do, or did.
 #[derive(Debug, PartialEq, Eq)]
@@ -49,7 +49,7 @@ pub struct LinkPlan {
 
 /// This binary, resolved through any symlink used to invoke it.
 ///
-/// Canonicalised deliberately: invoked as `curl`, `current_exe()` may report the
+/// Canonicalised deliberately: invoked as `wget`, `current_exe()` may report the
 /// link, and a link-to-a-link is harder to reason about than a link to the real
 /// file.
 pub fn this_exe() -> Result<PathBuf, String> {
@@ -235,27 +235,27 @@ mod tests {
 
     #[test]
     fn windows_names_carry_the_exe_suffix() {
-        let got = link_file_name("curl");
+        let got = link_file_name("wget");
         if cfg!(windows) {
-            assert_eq!(got, "curl.exe");
+            assert_eq!(got, "wget.exe");
         } else {
-            assert_eq!(got, "curl");
+            assert_eq!(got, "wget");
         }
     }
 
     /// The regression this subcommand exists for: a link in a directory that is
     /// not on `$PATH`, or one shadowed by the real tool, must be REPORTED. A
-    /// silent success there is what made `ln -s hydra curl` look broken.
+    /// silent success there is what made `ln -s hydra wget` look broken.
     #[test]
     fn a_shadowed_link_is_reported_not_silently_accepted() {
         let p = LinkPlan {
-            name: "curl".into(),
-            path: PathBuf::from("/opt/hydra/bin/curl"),
+            name: "wget".into(),
+            path: PathBuf::from("/opt/hydra/bin/wget"),
             action: Action::Create,
-            shadowed_by: Some(PathBuf::from("/usr/bin/curl")),
+            shadowed_by: Some(PathBuf::from("/usr/bin/wget")),
         };
         let note = shadow_note(&p).expect("a shadowed link must produce a note");
-        assert!(note.contains("/usr/bin/curl"));
+        assert!(note.contains("/usr/bin/wget"));
 
         let clear = LinkPlan {
             shadowed_by: None,
@@ -274,7 +274,7 @@ mod tests {
         let names: Vec<String> = DEFAULT_NAMES.iter().map(|s| s.to_string()).collect();
         let (exe_planned, plans) = plan(Some(&dir), &names).expect("plan");
         assert_eq!(exe_planned, exe);
-        assert_eq!(plans.len(), 2);
+        assert_eq!(plans.len(), DEFAULT_NAMES.len());
         for p in &plans {
             assert_eq!(p.action, Action::Create);
             apply(p, &exe, false).expect("apply");

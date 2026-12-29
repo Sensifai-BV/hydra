@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Android: libhydra | Hydra</title>
+<meta name="description" content="Use libhydra from Android through JNI.">
+<link rel="canonical" href="https://hydra.sensifai.com/libhydra/android.html">
+<meta property="og:title" content="Android: libhydra">
+<meta property="og:description" content="Use libhydra from Android through JNI.">
+<meta property="og:url" content="https://hydra.sensifai.com/libhydra/android.html">
+<meta property="og:image" content="https://hydra.sensifai.com/logo.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Hydra">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101211">
+<link rel="icon" type="image/png" href="../logo-64.png">
+<script>try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header>
+<a class="brand" href=".././"><img src="../logo-64.png" alt="" width="28" height="28">Hydra</a>
+<nav aria-label="Main"><a href="../install.html">Install</a><a href="../features.html">Features</a><a href="../cli.html">CLI</a><a href="../libhydra/" aria-current="page">libhydra</a><a class="github" href="https://github.com/Sensifai-BV/hydra">GitHub<span class="stars" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .9l2.2 4.5 4.9.7-3.5 3.5.8 4.9L8 12.2l-4.4 2.3.8-4.9L.9 6.1l4.9-.7z"/></svg><b></b></span></a><button class="theme" type="button" aria-label="Dark theme"><svg viewBox="0 0 24 24" aria-hidden="true"><mask id="crescent"><rect width="24" height="24" fill="#fff" stroke="none"/><circle class="shade" cx="17" cy="7" r="7" fill="#000"/></mask><circle class="disc" cx="12" cy="12" r="5" mask="url(#crescent)"/><path class="rays" d="M12 1.5v2M12 20.5v2M1.5 12h2M20.5 12h2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M4.6 19.4L6 18M18 6l1.4-1.4"/></svg></button></nav>
+</header>
+<div id="content">
+<div class="doc"><nav class="side" aria-label="Contents"><p>Guides</p><ul><li><a href="index.html">Getting started</a></li><li><a href="usage.html">Using the engine</a></li><li><a href="recipes.html">Recipes</a></li><li><a href="reference.html">Reference</a></li><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="bindings.html">Language bindings</a></li><li><a href="abi.html">ABI specification</a></li><li><a href="linux.html">Linux</a></li><li><a href="macos.html">macOS</a></li><li><a href="windows.html">Windows</a></li><li><a href="android.html" aria-current="page">Android</a></li><li><a href="ios.html">iOS</a></li><li><a href="other-platforms.html">Other platforms</a></li></ul><p>On this page</p><ul><li><a href="#the-archive">The archive</a></li>
+<li><a href="#add-it-to-a-project">Add it to a project</a></li>
+<li><a href="#events-as-a-flow">Events as a Flow</a></li>
+<li><a href="#background-work">Background work</a></li>
+<li><a href="#where-to-save">Where to save</a></li>
+<li><a href="#battery-and-network">Battery and network</a></li>
+<li><a href="#size">Size</a></li></ul></nav><main><h1 id="libhydra-on-android">libhydra on Android</h1>
+<p>Android decides when your app runs. Hydra downloads only while it runs. The engine cannot keep your process alive. So run it in a service, save the state in time, and continue later.</p>
+<p>Hydra also does not ask Android about the network or the battery. Your app does that, and tells the engine.</p>
+<h2 id="the-archive">The archive</h2>
+<pre class="text"><code>libhydra-&lt;version&gt;-android/
+    include/hydra.h
+    jniLibs/&lt;abi&gt;/libhydra.so      arm64-v8a, armeabi-v7a, x86_64, x86
+    static/&lt;abi&gt;/libhydra.a        for your own native library
+    cmake/hydra-config.cmake</code></pre>
+<p>It is built for API level 21 (Android 5.0) and later.</p>
+<h2 id="add-it-to-a-project">Add it to a project</h2>
+<p>The library exports C functions, not JNI functions. Kotlin cannot call it directly. Write a small C library that links hydra and has the <code>Java_...</code> functions you want.</p>
+<p>The CMake package picks the right library for each ABI:</p>
+<pre class="sourceCode cmake"><code class="sourceCode cmake"><span class="co"># app/src/main/cpp/CMakeLists.txt</span>
+<span class="kw">cmake_minimum_required</span>(<span class="ot">VERSION</span> <span class="dt">3.22</span>)
+<span class="kw">project</span>(hydra_jni <span class="ot">C</span>)
+
+<span class="kw">list</span>(<span class="ot">APPEND</span> <span class="dv">CMAKE_PREFIX_PATH</span> <span class="st">&quot;</span><span class="dv">${CMAKE_SOURCE_DIR}</span><span class="st">/../../../../third_party/libhydra/cmake&quot;</span>)
+<span class="kw">find_package</span>(hydra <span class="ot">REQUIRED</span>)
+
+<span class="kw">add_library</span>(<span class="bn">hydra_jni</span> <span class="ot">SHARED</span> hydra_jni.c)
+<span class="kw">target_link_libraries</span>(<span class="bn">hydra_jni</span> <span class="ot">PRIVATE</span> <span class="bn">hydra::hydra</span> log)</code></pre>
+<pre class="sourceCode kotlin"><code class="sourceCode kotlin">android <span class="op">{</span>
+    externalNativeBuild <span class="op">{</span>
+        cmake <span class="op">{</span> path <span class="op">=</span> file<span class="op">(</span><span class="st">&quot;src/main/cpp/CMakeLists.txt&quot;</span><span class="op">)</span> <span class="op">}</span>
+    <span class="op">}</span>
+<span class="op">}</span></code></pre>
+<p>Then load it with <code>System.loadLibrary("hydra_jni")</code>.</p>
+<p>If you load <code>libhydra.so</code> in another way, such as from Flutter, copy the <code>jniLibs</code> folder to <code>app/src/main/</code>, or point Gradle at it:</p>
+<pre class="sourceCode kotlin"><code class="sourceCode kotlin">android <span class="op">{</span>
+    sourceSets<span class="op">[</span><span class="st">&quot;main&quot;</span><span class="op">].</span>jniLibs<span class="op">.</span>srcDir<span class="op">(</span><span class="st">&quot;</span><span class="ss">$rootDir</span><span class="st">/third_party/libhydra/jniLibs&quot;</span><span class="op">)</span>
+<span class="op">}</span></code></pre>
+<h2 id="events-as-a-flow">Events as a Flow</h2>
+<p>One thread reads the queue. It ends when the engine shuts down:</p>
+<pre class="sourceCode kotlin"><code class="sourceCode kotlin"><span class="kw">class</span> HydraEngine<span class="op">(</span><span class="va">statePath</span><span class="op">:</span> <span class="dt">String</span><span class="op">)</span> <span class="op">{</span>
+    <span class="kw">private</span> <span class="kw">val</span> <span class="va">handle</span><span class="op">:</span> <span class="kw">Long</span> <span class="op">=</span> nativeCreate<span class="op">(</span>statePath<span class="op">)</span>
+    <span class="kw">private</span> <span class="kw">val</span> <span class="va">sink</span> <span class="op">=</span> MutableSharedFlow<span class="op">&lt;</span>HydraEvent<span class="op">&gt;(</span>extraBufferCapacity <span class="op">=</span> <span class="dv">256</span><span class="op">)</span>
+    <span class="kw">val</span> <span class="va">events</span><span class="op">:</span> SharedFlow<span class="op">&lt;</span>HydraEvent<span class="op">&gt;</span> <span class="op">=</span> sink
+
+    <span class="co">// nativeEventWait calls hydra_event_wait with HYDRA_WAIT_FOREVER, and again</span>
+    <span class="co">// after HYDRA_ERR_AGAIN. It returns null after HYDRA_ERR_SHUTDOWN.</span>
+    <span class="kw">private</span> <span class="kw">val</span> <span class="va">reader</span> <span class="op">=</span> thread<span class="op">(</span>name <span class="op">=</span> <span class="st">&quot;hydra-events&quot;</span><span class="op">)</span> <span class="op">{</span>
+        <span class="cf">while</span> <span class="op">(</span><span class="kw">true</span><span class="op">)</span> <span class="op">{</span>
+            <span class="kw">val</span> <span class="va">event</span> <span class="op">=</span> nativeEventWait<span class="op">(</span>handle<span class="op">)</span> <span class="op">?:</span> <span class="cf">break</span>
+            runBlocking <span class="op">{</span> sink<span class="op">.</span>emit<span class="op">(</span>event<span class="op">)</span> <span class="op">}</span>
+        <span class="op">}</span>
+    <span class="op">}</span>
+
+    <span class="co">/** Blocks for up to 5 seconds. Do not call it on the main thread. */</span>
+    <span class="kw">fun</span> <span class="fu">close</span><span class="op">()</span> <span class="op">{</span>
+        nativeShutdown<span class="op">(</span>handle<span class="op">,</span> <span class="dv">5_000</span><span class="op">)</span>
+        reader<span class="op">.</span>join<span class="op">()</span>
+        nativeDestroy<span class="op">(</span>handle<span class="op">)</span>
+    <span class="op">}</span>
+
+    <span class="kw">private</span> <span class="kw">external</span> <span class="kw">fun</span> <span class="fu">nativeCreate</span><span class="op">(</span><span class="va">statePath</span><span class="op">:</span> <span class="dt">String</span><span class="op">):</span> <span class="dt">Long</span>
+    <span class="kw">private</span> <span class="kw">external</span> <span class="kw">fun</span> <span class="fu">nativeEventWait</span><span class="op">(</span><span class="va">handle</span><span class="op">:</span> <span class="dt">Long</span><span class="op">):</span> <span class="dt">HydraEvent</span><span class="op">?</span>
+    <span class="kw">private</span> <span class="kw">external</span> <span class="kw">fun</span> <span class="fu">nativeShutdown</span><span class="op">(</span><span class="va">handle</span><span class="op">:</span> <span class="dt">Long</span><span class="op">,</span> <span class="va">timeoutMs</span><span class="op">:</span> <span class="dt">Int</span><span class="op">)</span>
+    <span class="kw">private</span> <span class="kw">external</span> <span class="kw">fun</span> <span class="fu">nativeDestroy</span><span class="op">(</span><span class="va">handle</span><span class="op">:</span> <span class="dt">Long</span><span class="op">)</span>
+}</code></pre>
+<p><code>HydraEvent</code> is a class of your own. Do not use <code>hydra_event_set_callback</code>: it runs on a thread that the JVM does not know.</p>
+<h2 id="background-work">Background work</h2>
+<table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The user started a download and waits for it</td>
+<td>A foreground service with a notification</td>
+</tr>
+<tr>
+<td>A long download that must go on when the user leaves the app</td>
+<td>A user-initiated data transfer job (API 34 and later)</td>
+</tr>
+<tr>
+<td>Work that can wait for Wi-Fi or a charger</td>
+<td>WorkManager</td>
+</tr>
+</tbody>
+</table>
+<p>The steps are always the same:</p>
+<ol type="1">
+<li>Create the engine with a <code>state_path</code> and call <code>hydra_engine_restore</code>.</li>
+<li>Start the jobs you want.</li>
+<li>Show the progress from the events.</li>
+<li>When Android stops the work, for example in <code>onStopJob</code> or <code>onDestroy</code>, call <code>hydra_engine_shutdown</code>. It pauses the jobs and saves them.</li>
+</ol>
+<p>Android can also end your process with no warning. Call <code>hydra_engine_snapshot</code> every few seconds, or the last part of the download is lost.</p>
+<h2 id="where-to-save">Where to save</h2>
+<p><code>output_path</code> is a file path. The folders from <code>filesDir</code> and <code>getExternalFilesDir()</code> work and need no permission:</p>
+<pre class="sourceCode kotlin"><code class="sourceCode kotlin"><span class="kw">val</span> <span class="va">statePath</span> <span class="op">=</span> File<span class="op">(</span>context<span class="op">.</span>filesDir<span class="op">,</span> <span class="st">&quot;hydra-state.json&quot;</span><span class="op">).</span>absolutePath</code></pre>
+<p>A <code>content://</code> URI does not work. Download to a private file, copy it with <code>ContentResolver.openOutputStream()</code> after <code>HYDRA_EVENT_COMPLETED</code>, and delete the private file.</p>
+<h2 id="battery-and-network">Battery and network</h2>
+<p>Set <code>power_mode</code> to <code>HYDRA_POWER_BATTERY_SAVER</code> when <code>PowerManager.isPowerSaveMode</code> is true. For “only on Wi-Fi”, watch <code>ConnectivityManager</code> and pause the jobs yourself. <code>allow_cellular</code>, <code>pause_on_low_battery</code> and <code>pause_when_backgrounded</code> have no effect in version 1.0.0. See <a href="recipes.html#save-power-and-data-on-a-phone">the policy table</a>.</p>
+<h2 id="size">Size</h2>
+<p>For a smaller library, build it with the <code>dist</code> profile:</p>
+<pre class="sourceCode bash"><code class="sourceCode bash"><span class="ex">scripts/package-ffi-android.sh</span> <span class="at">--profile</span> dist</code></pre>
+<p>Read <a href="other-platforms.html#the-dist-profile">what it changes</a> first.</p>
+</main></div>
+</div>
+<footer>
+<p>Powered by <a href="https://sensifai.com">Sensifai</a></p>
+<ul>
+<li><a href="../manual.html">Manual</a></li>
+<li><a href="https://github.com/Sensifai-BV/hydra/releases">Releases</a></li>
+<li><a href="https://github.com/Sensifai-BV/hydra/issues">Report a bug</a></li>
+<li><a href="https://github.com/Sensifai-BV/hydra/blob/main/LICENSING.md">License</a></li>
+<li><a href="../privacy.html">Privacy</a></li>
+</ul>
+</footer>
+</body>
+</html>

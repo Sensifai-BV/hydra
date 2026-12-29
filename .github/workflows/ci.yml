@@ -37,21 +37,14 @@ jobs:
           git archive --format=tar.gz --prefix="hydra-${VERSION}/" HEAD \
             > "$RPM_TOP/SOURCES/hydra-${VERSION}.tar.gz"
 
-          # This job checks source-RPM metadata without release signing secrets.
-          python3 - "$RPM_TOP/SOURCES/hydra-official-plugins.zip" <<'PYZIP'
-          import sys, zipfile
-          with zipfile.ZipFile(sys.argv[1], "w") as archive:
-              archive.writestr("VALIDATION-ONLY.txt", "Not a distributable plugin bundle.\n")
-          PYZIP
-
           scripts/render-rpm-spec.sh "" "$RPM_TOP/SPECS/hydra.spec"
           grep -q "^%global _version ${VERSION}$" "$RPM_TOP/SPECS/hydra.spec"
 
           rpmbuild -bs --define "_topdir $RPM_TOP" "$RPM_TOP/SPECS/hydra.spec"
           # The tarball keeps the upstream name (hydra-<version>), but the
-          # package this spec builds is hydra-download-manager: plain "hydra"
+          # package this spec builds is hydra-cli: plain "hydra"
           # is THC-Hydra in the distro repos.
-          ls "$RPM_TOP"/SRPMS/hydra-download-manager-${VERSION}-*.src.rpm
+          ls "$RPM_TOP/SRPMS/hydra-cli-${VERSION}-"*.src.rpm
 
   fmt:
     name: Code Formatting
@@ -74,13 +67,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Install Linux build dependencies (ALSA, X11)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            pkg-config libasound2-dev libx11-dev libxrandr-dev \
-            libxcb1-dev libxkbcommon-dev
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -122,13 +108,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Install Linux build dependencies (ALSA, X11)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            pkg-config libasound2-dev libx11-dev libxrandr-dev \
-            libxcb1-dev libxkbcommon-dev
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -244,13 +223,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Linux build dependencies (ALSA, X11)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            pkg-config libasound2-dev libx11-dev libxrandr-dev \
-            libxcb1-dev libxkbcommon-dev
-
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -269,16 +241,6 @@ jobs:
           cargo llvm-cov --workspace --all-features --lcov --output-path lcov.info \
             --ignore-filename-regex '(/examples/|/benches/)'
 
-      - name: Include terminal plugin E2E in coverage
-        run: |
-          rustup target add wasm32-wasip1
-          cargo build --manifest-path examples/plugins/direct/Cargo.toml --release --target wasm32-wasip1
-          HYDRA_E2E_SKIP_BUILD=1 HYDRA_E2E_CLI="$PWD/target/llvm-cov-target/debug/hydra" \
-            LLVM_PROFILE_FILE="$PWD/target/llvm-cov-target/hydra-tui-%p-%m.profraw" \
-            python3 scripts/plugins/plugin-tui-e2e.py
-          cargo llvm-cov report --lcov --output-path lcov.info \
-            --ignore-filename-regex '(/examples/|/benches/)'
-
       - name: Coverage summary
         run: |
           cargo llvm-cov report --summary-only \
@@ -290,39 +252,3 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: lcov.info
           fail_ci_if_error: false
-
-  plugin-sdks:
-    name: Wasm plugin SDKs
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-wasip1
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.24'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - uses: Swatinem/rust-cache@v2
-      - name: Verify script runtime lockfile
-        run: cargo metadata --locked --manifest-path plugins/sdk/runtime/Cargo.toml --format-version 1 > /dev/null
-      - name: Install WASI C compiler
-        run: |
-          curl --fail --location --retry 3 https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz -o "$RUNNER_TEMP/wasi-sdk.tar.gz"
-          tar -xzf "$RUNNER_TEMP/wasi-sdk.tar.gz" -C "$RUNNER_TEMP"
-          echo "WASI_SDK_PATH=$RUNNER_TEMP/wasi-sdk-34.0-x86_64-linux" >> "$GITHUB_ENV"
-      - name: Scaffold, build, validate and execute all five SDKs
-        run: python3 plugins/sdk/test.py
-      - name: Test official bundle staging and release tooling
-        run: |
-          python3 -m unittest discover -s scripts/plugins -p 'test_stage_official.py'
-          python3 -m unittest discover -s scripts/plugins -p 'test_plugin_release.py'
-      - name: Exercise plugin lifecycle and download through the CLI
-        run: python3 scripts/plugins/plugin-e2e.py
-      - name: Exercise terminal plugin management through a PTY
-        run: python3 scripts/plugins/plugin-tui-e2e.py

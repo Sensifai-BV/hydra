@@ -1,118 +1,101 @@
 # libhydra on macOS
 
+[Getting started](README.md#build-and-run-it) has the basic commands. This page
+has what is special on macOS.
+
 ## Which archive
 
 | Archive | Contents |
 |---|---|
-| `libhydra-<v>-apple.zip` | `Hydra.xcframework` with macOS **and** iOS slices, plus `Package.swift` |
-| `libhydra-<v>-aarch64-apple-darwin` | Apple silicon only, plain `include/` + `lib/` layout |
-| `libhydra-<v>-x86_64-apple-darwin` | Intel only, same layout |
+| `libhydra-<v>-apple.zip` | `Hydra.xcframework` for macOS and iOS, and a `Package.swift` |
+| `libhydra-<v>-aarch64-apple-darwin` | Apple silicon, with `include/` and `lib/` |
+| `libhydra-<v>-x86_64-apple-darwin` | Intel, with `include/` and `lib/` |
 
-For an Xcode project, take the Apple archive. For a command-line tool, a
-Homebrew formula or a build that is not Xcode-shaped, take the per-architecture
-one — or build a universal library yourself:
+Use the first for an Xcode project or a Swift package. Use the others for a
+command-line build.
+
+## Linking
+
+```bash
+cc -std=c11 -I include myapp.c lib/libhydra.a \
+   $(grep '^-' native-static-libs.txt) -o myapp
+```
+
+For one program that runs on both kinds of Mac, join the two libraries first:
 
 ```bash
 lipo -create \
     libhydra-<v>-aarch64-apple-darwin/lib/libhydra.a \
     libhydra-<v>-x86_64-apple-darwin/lib/libhydra.a \
     -output libhydra.a
-lipo -info libhydra.a
-# Architectures in the fat file: libhydra.a are: x86_64 arm64
+cc -std=c11 -arch arm64 -arch x86_64 -I include myapp.c libhydra.a -liconv -o myapp
 ```
 
-`scripts/package-ffi-apple.sh --no-ios` does exactly this from a source
-checkout, if you would rather not do it by hand.
+The [CMake lines for Linux](linux.md#cmake) work here too.
 
-## Linking
+## Shared library
+
+A macOS library has its own path written inside, and every program that links to it
+looks there. In version 1.0.0 that path is the folder where the library was
+built, which does not exist on your Mac. Change it once, before you link, and sign
+the file again:
 
 ```bash
-cc -std=c11 -I include myapp.c lib/libhydra.a \
-   $(grep -v '^#' native-static-libs.txt) -o myapp
+install_name_tool -id @rpath/libhydra.dylib lib/libhydra.dylib
+codesign -f -s - lib/libhydra.dylib
 ```
 
-On macOS that resolves to `-liconv -lSystem -lc -lm`. To build a universal
-executable, pass both architectures and give the linker a universal archive:
+Then tell your program where to look:
 
 ```bash
-cc -std=c11 -arch arm64 -arch x86_64 -I include \
-   myapp.c libhydra.a -liconv -o myapp
+cc -std=c11 -I include myapp.c -L lib -lhydra \
+   -Wl,-rpath,@executable_path/lib -o myapp
 ```
 
-`pkg-config` works the same as on Linux; `lib/pkgconfig/hydra.pc` is in the
-archive.
+`dlopen` and Python's `ctypes` take a path, so they do not need this.
 
 ## Xcode
 
-1. Drag `Hydra.xcframework` into the project navigator.
-2. Target → **General** → *Frameworks, Libraries, and Embedded Content* → add
-   it with **Do Not Embed**. It is a static library; embedding is for dynamic
-   frameworks and will fail code signing.
-3. In Swift, `import Hydra` — the framework carries a module map, so no
-   bridging header is needed. In Objective-C or C, `#import <hydra.h>`.
+1. Drag `Hydra.xcframework` into the project.
+2. Open the target, then **General**, then *Frameworks, Libraries, and Embedded
+   Content*. Choose **Do Not Embed**, because it is a static library.
+3. Write `import Hydra` in Swift, or `#import <hydra.h>` in Objective-C or C.
 
-There is no Objective-C or Swift wrapper in the box. The C API is directly
-usable from Swift; see [ios.md](ios.md) for the patterns, which are identical
-on macOS.
+[Language bindings](bindings.md#swift) has a complete Swift program.
 
-## Deployment target
+## Older macOS versions
 
-The release archives are built with the default deployment target of the CI
-runner's toolchain. If you need to support an older macOS, build from source
-with the target set:
+The archives have the default deployment target of the build machine. For an older
+macOS, build it yourself:
 
 ```bash
 MACOSX_DEPLOYMENT_TARGET=11.0 scripts/build-ffi.sh --target aarch64-apple-darwin
 ```
 
-The engine itself has no macOS version requirements beyond what Rust's standard
-library needs.
+## App Sandbox and signing
 
-## App Sandbox and permissions
+- **Network:** the app needs `com.apple.security.network.client`. Without it every
+  download fails.
+- **Files:** a path that the sandbox does not allow gives `HYDRA_ERR_PERMISSION`. For
+  a folder that the user chose, call `startAccessingSecurityScopedResource()`, give
+  the path to hydra, and stop the access after the last event of the job.
+- **Hardened Runtime:** no exception is needed.
+- **Notarization:** the static library is part of your program. If you ship
+  `libhydra.dylib`, sign it with your Developer ID.
 
-hydra writes to the `output_path` you give it and does nothing else with the
-filesystem. Inside the App Sandbox that means:
+## Certificates
 
-- **Outgoing network** — enable `com.apple.security.network.client`. Without
-  it every transfer fails with a connection error and the reason is not
-  obvious from the error text.
-- **File access** — a path the sandbox denies produces
-  `HYDRA_ERR_PERMISSION`. For a user-chosen destination, resolve the
-  security-scoped URL, call `startAccessingSecurityScopedResource()`, pass the
-  resulting POSIX path to hydra, and keep the access alive until the job
-  reaches a terminal state. hydra takes a path, not a URL — see the note on
-  destinations in `hydra.h`.
-- **Hardened Runtime** — nothing in the engine needs an exception. There is no
-  JIT, no unsigned executable memory and no DYLD interposition.
+Hydra has its own copy of the Mozilla certificate list. It does not use the
+Keychain, so a certificate that you trusted there is not trusted here.
 
-## Notarisation
+## Downloads in the background
 
-A static `libhydra.a` linked into your binary carries no separate signing
-identity — you sign and notarise your own executable as usual, and there is
-nothing extra to staple. If you ship `libhydra.dylib` instead, it must be
-signed with your Developer ID and included in the notarisation submission.
-
-## TLS
-
-hydra uses `rustls` with a compiled-in Mozilla root store. It does **not** use
-the system Keychain, so a certificate you trusted in Keychain Access is not
-trusted here, and it does not link the platform TLS stack at all. That makes
-behaviour identical across every platform hydra runs on, which is usually what
-you want from a download engine.
-
-## App Nap and background execution
-
-A macOS app that is not visible can be throttled. If a transfer must keep
-running while your app is in the background, hold an activity assertion for its
-duration:
+macOS can slow down an app that is not visible. Ask it not to:
 
 ```swift
 let token = ProcessInfo.processInfo.beginActivity(
     options: [.userInitiated, .idleSystemSleepDisabled],
     reason: "Downloading")
-// ... run the job, drain events ...
+// Run the download.
 ProcessInfo.processInfo.endActivity(token)
 ```
-
-That is the platform's decision to make, not the engine's — hydra runs when it
-is allowed to run. The same division is the whole design on iOS and Android.

@@ -57,13 +57,13 @@ update_pkg() {
   perl -pi -e "s/^pkgrel=.*/pkgrel=1/" "$clone_dir/PKGBUILD"
 
   # For the binary package, inject SHA256 sums from dist/SHA256SUMS.txt if available
-  if [ "$pkg" = "hydra-download-manager-bin" ]; then
+  if [ "$pkg" = "hydra-cli-bin" ]; then
     local amd64_sha=""
     local arm64_sha=""
 
     if [ -f "$DIST/SHA256SUMS.txt" ]; then
-      amd64_sha=$(grep "hydra-${VERSION}-linux-amd64.tar.gz" "$DIST/SHA256SUMS.txt" | awk '{print $1}' || true)
-      arm64_sha=$(grep "hydra-${VERSION}-linux-arm64.tar.gz" "$DIST/SHA256SUMS.txt" | awk '{print $1}' || true)
+      amd64_sha=$(grep "hydra-cli-${VERSION}-linux-amd64.tar.gz" "$DIST/SHA256SUMS.txt" | awk '{print $1}' || true)
+      arm64_sha=$(grep "hydra-cli-${VERSION}-linux-arm64.tar.gz" "$DIST/SHA256SUMS.txt" | awk '{print $1}' || true)
     fi
 
     if [ -n "$amd64_sha" ]; then
@@ -94,7 +94,7 @@ update_pkg() {
   cd "$REPO_ROOT"
 }
 
-update_pkg "hydra-download-manager" "$REPO_ROOT/packaging/aur"
-update_pkg "hydra-download-manager-bin" "$REPO_ROOT/packaging/aur-bin"
+update_pkg "hydra-cli" "$REPO_ROOT/packaging/aur"
+update_pkg "hydra-cli-bin" "$REPO_ROOT/packaging/aur-bin"
 
 echo "AUR updates completed."

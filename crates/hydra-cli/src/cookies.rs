@@ -57,7 +57,7 @@ impl CookieSpec {
             .transpose()
             .map_err(|e| format!("--cookies-from-browser: {e}"))?;
 
-        // curl's rule for `-b`: a string with an `=` in it is cookies, anything
+        // The rule for `-b`: a string with an `=` in it is cookies, anything
         // else is the name of a file to read them from.
         let (literal, from_b) = match args.cookie.as_deref() {
             Some(v) if v.contains('=') => (Some(v.to_string()), None),
@@ -165,6 +165,11 @@ impl CookieSpec {
         Ok((jar, notes))
     }
 
+    /// Drop the `name=value` text, for when no host was named to receive it.
+    pub fn forget_literal(&mut self) {
+        self.literal = None;
+    }
+
     /// `path` is also the file this run writes back to.
     fn writes(&self, path: &Path) -> bool {
         self.save.as_deref() == Some(path)
@@ -194,7 +199,7 @@ impl CookieSpec {
 
 /// Create or replace `path` with `body`, readable only by its owner.
 #[cfg(unix)]
-fn write_private(path: &Path, body: &str) -> std::io::Result<()> {
+pub fn write_private(path: &Path, body: &str) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
 
@@ -210,7 +215,7 @@ fn write_private(path: &Path, body: &str) -> std::io::Result<()> {
 /// Windows has no mode bits to set at create time; the file inherits the
 /// directory's ACL, which for a user profile directory is already owner-only.
 #[cfg(not(unix))]
-fn write_private(path: &Path, body: &str) -> std::io::Result<()> {
+pub fn write_private(path: &Path, body: &str) -> std::io::Result<()> {
     std::fs::write(path, body)
 }
 

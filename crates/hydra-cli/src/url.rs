@@ -385,7 +385,20 @@ impl Sidecar {
     ///
     /// Returns `Err` with a human-readable reason when it cannot, because
     /// silently restarting a 900 MB download is worse than saying why.
-    pub fn can_resume(&self, size: u64, validator: Option<&str>) -> Result<(), String> {
+    pub fn can_resume(
+        &self,
+        output: &Path,
+        size: u64,
+        validator: Option<&str>,
+    ) -> Result<(), String> {
+        let recorded = self.done.iter().map(|d| d.1).max().unwrap_or(0);
+        let present = std::fs::metadata(output).map(|m| m.len()).unwrap_or(0);
+        if present < recorded {
+            return Err(format!(
+                "{} is missing bytes its resume record counts on ({present} of {recorded})",
+                output.display()
+            ));
+        }
         if self.size != size {
             return Err(format!(
                 "size changed ({} -> {}), cannot resume",
@@ -848,25 +861,47 @@ mod tests {
         );
     }
 
+    fn forty_bytes(name: &str) -> PathBuf {
+        let file = std::env::temp_dir().join(format!("hydra_{name}_{}", std::process::id()));
+        std::fs::write(&file, [0; 40]).unwrap();
+        file
+    }
+
+    #[test]
+    fn resume_requires_the_recorded_bytes_to_be_there() {
+        let file = forty_bytes("sc_bytes");
+        let sc = |held| Sidecar {
+            size: 100,
+            validator: Some("v".into()),
+            done: vec![held],
+            url: "http://x/f".into(),
+        };
+        assert!(sc((10, 40)).can_resume(&file, 100, Some("v")).is_ok());
+        assert!(sc((10, 41)).can_resume(&file, 100, Some("v")).is_err());
+        std::fs::remove_file(&file).unwrap();
+        assert!(sc((0, 1)).can_resume(&file, 100, Some("v")).is_err());
+    }
+
     #[test]
     fn resume_requires_a_matching_validator() {
+        let file = forty_bytes("sc_tag");
         let sc = Sidecar {
             size: 100,
             validator: Some("\"abc\"".into()),
             done: vec![(0, 40)],
             url: "http://x/f".into(),
         };
-        assert!(sc.can_resume(100, Some("\"abc\"")).is_ok());
+        assert!(sc.can_resume(&file, 100, Some("\"abc\"")).is_ok());
         assert!(
-            sc.can_resume(100, Some("\"zzz\"")).is_err(),
+            sc.can_resume(&file, 100, Some("\"zzz\"")).is_err(),
             "a changed ETag must block resume"
         );
         assert!(
-            sc.can_resume(200, Some("\"abc\"")).is_err(),
+            sc.can_resume(&file, 200, Some("\"abc\"")).is_err(),
             "a changed size must block resume"
         );
         assert!(
-            sc.can_resume(100, None).is_err(),
+            sc.can_resume(&file, 100, None).is_err(),
             "a vanished validator must block resume"
         );
         assert_eq!(sc.bytes_done(), 40);
@@ -874,6 +909,7 @@ mod tests {
 
     #[test]
     fn resume_without_a_recorded_validator_is_refused() {
+        let file = forty_bytes("sc_untagged");
         let sc = Sidecar {
             size: 100,
             validator: None,
@@ -881,7 +917,7 @@ mod tests {
             url: "http://x/f".into(),
         };
         assert!(
-            sc.can_resume(100, Some("\"abc\"")).is_err(),
+            sc.can_resume(&file, 100, Some("\"abc\"")).is_err(),
             "bytes fetched without a validator cannot be proven to belong to this object"
         );
     }

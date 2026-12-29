@@ -1,21 +1,11 @@
 # Hydra — build and packaging entry points.
 #
-#   make build      release build of CLI + GUI + IPC host + plugin CLI (any OS)
-#   make plugin-cli build the hydra-plugin authoring tool
-#   make app        macOS .app bundle (target/release/Hydra Download Manager.app)
-#   make dmg        macOS disk image                      -> target/dist/*.dmg
+#   make build      release build of the hydra command
 #   make deb        Debian/Ubuntu package                 -> target/dist/*.deb
 #   make rpm        Fedora/RHEL/openSUSE package          -> target/dist/*.rpm
 #   make linux      both deb and rpm
-#   make appimage   portable, self-updating AppImage    -> target/dist/*.AppImage
-#   make flatpak    Flatpak package and metadata        -> target/dist/*.flatpak
-#   make windows    Windows NSIS installer              -> target/*-setup.exe
-#   make windows-portable   portable Windows bundle     -> target/dist/*-portable-*.zip
+#   make pkg        macOS installer package               -> target/dist/*.pkg
 #   make package    the right artifact(s) for the OS make runs on
-#
-#   make extensions  browser extensions: packed .xpi + .zip (+ .crx with a
-#                    signing key), unpacked dirs and install instructions
-#                    -> target/extensions
 #
 #   make ffi        the embeddable C library (static + shared) -> target/<profile>
 #   make header     regenerate include/hydra.h from the Rust definitions
@@ -29,55 +19,24 @@
 # PROFILE=dist make build   selects the smaller panic=abort profile (Cargo.toml).
 
 UNAME   := $(shell uname -s)
-# The workspace product version ([workspace.package] in Cargo.toml), shared
-# by the GUI, CLI and host bin crates that every package target bundles.
-# The library crates version independently and don't affect artifact names.
-VERSION := $(shell sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 PROFILE ?= release
 CARGO   ?= cargo
 
-.PHONY: all audit build cli gui host plugin-cli app dmg deb rpm linux appimage flatpak windows \
-        windows-portable package clean \
-        extensions \
+.PHONY: all build cli deb rpm linux pkg package clean fmt lint test audit \
         require-macos require-linux ffi header header-check ffi-compat \
         ffi-test ffi-dist ffi-android ffi-apple
 
 all: build
 
-build:
-	$(CARGO) build --profile $(PROFILE) -p hya-cli -p hya-gui -p hya-host -p hya-plugin-cli
-
-cli:
+build cli:
 	$(CARGO) build --profile $(PROFILE) -p hya-cli
-
-gui:
-	$(CARGO) build --profile $(PROFILE) -p hya-gui
-
-host:
-	$(CARGO) build --profile $(PROFILE) -p hya-host
-
-plugin-cli:
-	$(CARGO) build --profile $(PROFILE) -p hya-plugin-cli
-
-# The browser extensions, in both shapes every packaging target ships: a packed
-# .zip for the Chromium family and a packed .xpi for Firefox, next to the
-# unpacked directories a developer-mode install loads. The package targets call
-# the same script with --out pointing into their staging tree, so what a user
-# installs is what this produces.
-#
-#   make extensions ARGS="--crx-key key.pem"   sign the Chromium .crx
-#   make extensions ARGS=--sign                also fetch an AMO-signed .xpi
-extensions:
-	scripts/build-extensions.sh $(ARGS)
 
 # The embeddable library. Builds every crate-type the manifest declares, so one
 # invocation produces libhydra.a AND the shared library; the same include/hydra.h
 # works against either.
 #
-# NOT built by `make build`: the CLI, GUI and IPC host are one product that ships
-# together, and libhydra is a separate deliverable for third parties. Rolling it
-# into the default target would slow every developer build for something most of
-# them are not changing.
+# NOT built by `make build`: libhydra is a separate deliverable for third
+# parties, and most builds are not changing it.
 ffi:
 	$(CARGO) build --profile $(PROFILE) -p hya-ffi
 	@echo
@@ -130,14 +89,6 @@ ffi-android:
 ffi-apple: require-macos
 	scripts/package-ffi-apple.sh
 
-# Ad-hoc-signed bundle with the GUI, CLI and hydra-host inside Contents/MacOS.
-# Add ARGS=--install to also replace /Applications/Hydra Download Manager.app.
-app: require-macos
-	scripts/macos-app-bundle.sh $(ARGS)
-
-dmg: require-macos
-	scripts/package-macos-dmg.sh
-
 deb: require-linux
 	scripts/package-linux.sh deb
 
@@ -147,33 +98,12 @@ rpm: require-linux
 linux: require-linux
 	scripts/package-linux.sh all
 
-# One self-contained file the user owns wherever they put it — which is also
-# what lets Hydra update itself from it, unlike the deb and the rpm whose
-# files belong to the package manager.
-#
-#   make appimage ARGS=--no-build   package binaries that are already built
-appimage: require-linux
-	scripts/package-appimage.sh $(ARGS)
-
-# Flatpak build, metadata validation, or bundle generation:
-#
-#   make flatpak ARGS=--bundle          export a standalone .flatpak file
-#   make flatpak ARGS=--install         build and install into user Flatpak repo
-#   make flatpak ARGS=--validate-only   validate metadata only
-flatpak:
-	scripts/package-flatpak.sh $(ARGS)
-
-windows:
-	scripts/build-windows-installer.sh x64
-
-#   make windows-portable ARGS=arm64          the aarch64 bundle
-#   make windows-portable ARGS=--no-build     pack binaries already built
-windows-portable:
-	scripts/package-windows-portable.sh $(ARGS)
+pkg: require-macos
+	scripts/package-macos-pkg.sh
 
 package:
 ifeq ($(UNAME),Darwin)
-	$(MAKE) dmg
+	$(MAKE) pkg
 else
 	$(MAKE) linux
 endif

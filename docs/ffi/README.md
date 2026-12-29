@@ -1,139 +1,202 @@
-# Embedding HYDRA — `libhydra`
+# libhydra: getting started
 
-`libhydra` is the HYDRA download engine with a stable C ABI in front of it. One
-static library, one header, and a contract that a program written in C, C++,
-Go, Swift, Kotlin, Dart, C# or Python can hold on to across releases.
+libhydra is the Hydra download engine as a C library. You give it URLs and a
+file path. It downloads the file over several connections, takes bytes from
+several mirrors at once, resumes after a stop, and checks a checksum. It is the
+engine inside the `hydra` command.
 
-It is the same engine the `hydra` CLI and the desktop app run: adaptive
-concurrency, multi-source retrieval, range stealing, stall detection, resume,
-and integrity verification. What the ABI adds is durable job identity,
-persistence, and a platform-policy boundary that makes the engine usable on a
-phone.
+The interface is one header, `hydra.h`, with plain C functions and structs. Any
+language that can call C can use it.
 
-It is also a **separate product** from the `hydra` application, with its own
-version, its own release archives, its own compatibility promise and its own
-permissive licence. You can embed it without taking the CLI or the GUI with
-you, and without inheriting their GPL.
+## Get the library
 
-## Start here
-
-**[The ABI specification](ABI.md)** — the design principles, the ABI 1
-stability policy, ownership, the event queue's ordering and drop guarantees,
-credentials, rate limits, persistence, and how all of it is enforced in CI.
-Read it once before writing a binding; everything else on this page assumes it.
-
-## Pick your platform
-
-| | |
-|---|---|
-| [Linux](linux.md) | glibc and musl, x86-64 / arm64 / armv7, pkg-config, containers |
-| [macOS](macos.md) | universal binaries, Xcode, Homebrew-style layouts |
-| [Windows](windows.md) | MSVC, static CRT, `hydra.lib` vs `hydra.dll` |
-| [Android](android.md) | jniLibs, JNI, CMake, and who owns background execution |
-| [iOS](ios.md) | `Hydra.xcframework`, Swift Package Manager, background transfers |
-| [Any other platform](other-platforms.md) | building for a triple that is not in the release matrix |
-| [Language bindings](bindings.md) | Go, Python, C#, Dart, Zig, C++, and how to write your own |
-
-## What a release archive contains
-
-Every platform archive on the [releases page](https://github.com/ja7ad/hydra/releases)
-has the same shape:
+Download the archive for your platform from the
+[releases page](https://github.com/Sensifai-BV/hydra/releases) and unpack it:
 
 ```text
 libhydra-<version>-<triple>/
-    include/hydra.h            the published ABI
-    lib/libhydra.a             static library
-    lib/libhydra.so|.dylib     shared library, where the platform has one
-    lib/pkgconfig/hydra.pc     pkg-config metadata (Unix)
-    docs/                      these guides
-    examples/                  a complete C client and the conformance program
-    native-static-libs.txt     system libraries the static archive needs
-    NOTICE.md LICENSE-MIT LICENSE-APACHE THIRD-PARTY-NOTICES.md
+    include/hydra.h            the header
+    lib/libhydra.a             the static library (hydra.lib on Windows)
+    lib/libhydra.so|.dylib     the shared library (hydra.dll on Windows)
+    lib/pkgconfig/hydra.pc     pkg-config file (Linux and macOS)
+    native-static-libs.txt     system libraries the static library needs
+    docs/  examples/           these guides, and C example programs
 ```
 
-Android and Apple archives differ, because those platforms consume native code
-differently — see their pages.
+The Android and Apple archives have a different shape. See
+[Android](android.md) and [iOS](ios.md).
 
-## Sixty seconds
+Or build it from source with a Rust toolchain. This makes the same archive in
+`target/ffi-dist/`:
+
+```bash
+git clone https://github.com/Sensifai-BV/hydra
+cd hydra
+scripts/build-ffi.sh
+```
+
+## Your first download
+
+Save this as `first.c`. It is a complete program.
 
 ```c
+#include <stdio.h>
 #include "hydra.h"
 
-/* A header from one ABI and a library from another disagree about the layout
-   of every struct below. Check before trusting anything. */
-if (hydra_ffi_abi_version() != HYDRA_FFI_ABI_VERSION) { return 1; }
-
-hydra_engine_config_t cfg;
-HYDRA_ENGINE_CONFIG_INIT(&cfg);
-cfg.max_connections = 8;              /* a ceiling, not a target */
-cfg.state_path = "hydra-state.json";  /* jobs survive a process restart */
-
-hydra_engine_t *engine = hydra_engine_create(&cfg);
-
-const char *urls[] = { "https://example.com/big.iso" };
-hydra_job_config_t job;
-HYDRA_JOB_CONFIG_INIT(&job);
-job.urls = urls;
-job.url_count = 1;
-job.output_path = "big.iso";
-
-hydra_job_id_t id;
-hydra_job_create(engine, &job, &id);
-hydra_job_start(engine, id);
-
-for (;;) {
-    hydra_event_t ev;
-    if (hydra_event_wait(engine, 250, &ev) != HYDRA_OK) continue;
-    if (ev.kind == HYDRA_EVENT_PROGRESS)  { /* render ev.progress */ }
-    if (ev.kind == HYDRA_EVENT_COMPLETED) break;
-    if (ev.kind == HYDRA_EVENT_FAILED)    break;
+/* Print why the last call on this thread failed. */
+static void print_error(const char *what)
+{
+    hydra_error_t e;
+    hydra_last_error(&e);
+    fprintf(stderr, "%s: %s: %s\n", what, hydra_error_name(e.code),
+            e.message.data ? e.message.data : "no detail");
+    hydra_error_free(&e);
 }
 
-hydra_engine_shutdown(engine, 5000);
-hydra_engine_destroy(engine);
+int main(int argc, char **argv)
+{
+    if (argc != 3) {
+        fprintf(stderr, "usage: %s <url> <file>\n", argv[0]);
+        return 2;
+    }
+
+    /* 1. The header and the library must agree about the struct layout. */
+    if (hydra_ffi_abi_version() != HYDRA_FFI_ABI_VERSION) {
+        fprintf(stderr, "hydra.h and libhydra do not match\n");
+        return 1;
+    }
+
+    /* 2. One engine for the whole program. */
+    hydra_engine_config_t config;
+    HYDRA_ENGINE_CONFIG_INIT(&config);
+    hydra_engine_t *engine = hydra_engine_create(&config);
+    if (!engine) {
+        print_error("engine");
+        return 1;
+    }
+
+    /* 3. One job for each file. */
+    const char *urls[] = { argv[1] };
+    hydra_job_config_t job;
+    HYDRA_JOB_CONFIG_INIT(&job);
+    job.urls = urls;
+    job.url_count = 1;
+    job.output_path = argv[2];
+    job.auto_start = 1;
+
+    hydra_job_id_t id;
+    if (hydra_job_create(engine, &job, &id) != HYDRA_OK) {
+        print_error("job");
+        hydra_engine_destroy(engine);
+        return 1;
+    }
+
+    /* 4. Read events until the job ends. */
+    int result = 1;
+    hydra_event_t ev;
+    while (hydra_event_wait(engine, HYDRA_WAIT_FOREVER, &ev) == HYDRA_OK) {
+        if (ev.kind == HYDRA_EVENT_PROGRESS) {
+            printf("%llu of %llu bytes\n",
+                   (unsigned long long)ev.progress.bytes_downloaded,
+                   (unsigned long long)ev.progress.total_bytes);
+        } else if (ev.kind == HYDRA_EVENT_COMPLETED) {
+            printf("saved %s\n", argv[2]);
+            result = 0;
+            break;
+        } else if (ev.kind == HYDRA_EVENT_FAILED) {
+            fprintf(stderr, "failed: %s (HTTP %d)\n",
+                    hydra_error_name(ev.error), (int)ev.http_status);
+            break;
+        }
+    }
+
+    /* 5. Stop, then free everything. */
+    hydra_engine_shutdown(engine, 5000);
+    hydra_engine_destroy(engine);
+    return result;
+}
 ```
 
-A complete version — mirrors, pause on Ctrl-C, resume, error reporting — is in
-`examples/download.c`.
+## Build and run it
 
-## The rules that matter most
+In these commands `H` is the folder you unpacked.
 
-**Memory allocated by hydra is freed by hydra**, through the matching `*_free`
-function and never through `free()`. Strings you pass *in* are borrowed for that
-call only.
+**Static library** (Linux and macOS). The program needs no other file:
 
-**Job identity is a `uint64_t`, not a pointer.** Job 1842 survives an app
-restart, a UI rebuild, a killed Android service and an engine recreated from a
-state file. The application owns identity, hydra owns download state, the
-operating system owns execution.
+```bash
+H=./libhydra-<version>-<triple>
+cc -std=c11 -I "$H/include" first.c "$H/lib/libhydra.a" \
+   $(grep '^-' "$H/native-static-libs.txt") -o first
+./first https://example.com/big.iso big.iso
+```
 
-**The event queue is the interface.** Callbacks exist and are experimental. A
-queue you drain becomes a Go channel, a Kotlin `Flow`, a Swift `AsyncStream`, a
-Dart `Stream`. Progress events coalesce under load; terminal events are never
-dropped.
+**Shared library, Linux:**
 
-**File bytes never cross the ABI.** hydra writes the object directly to its
-destination by positioned writes. That is what keeps resident memory
-independent of file size — a 40 GB download costs the same memory as a 4 MB one.
+```bash
+cc -std=c11 -I "$H/include" first.c -L "$H/lib" -lhydra -o first
+LD_LIBRARY_PATH="$H/lib" ./first https://example.com/big.iso big.iso
+```
 
-**No Rust panic crosses the boundary**, every string is UTF-8, and every
-fallible call returns a code with the detail available from
-`hydra_last_error()`.
+**Shared library, macOS.** Set the library's own name first. See
+[macOS](macos.md#shared-library) for the reason:
 
-**The ABI is frozen, and mechanically so.** Within ABI 1 no field moves, no
-enumerator is renumbered, no symbol disappears, and new fields are appended only
-to the two size-prefixed configuration structs. CI compiles every header this
-project has ever published against the library built from the current branch,
-and checks the whole layout against a frozen manifest. The rules are in
-[ABI.md](ABI.md); the enforcement is described in its section 6.
+```bash
+install_name_tool -id @rpath/libhydra.dylib "$H/lib/libhydra.dylib"
+codesign -f -s - "$H/lib/libhydra.dylib"
+cc -std=c11 -I "$H/include" first.c -L "$H/lib" -lhydra \
+   -Wl,-rpath,"$H/lib" -o first
+./first https://example.com/big.iso big.iso
+```
 
-The full specification is [ABI.md](ABI.md). The declarations, each restating its
-own threading, blocking and allocation behaviour, are in
-[`hydra.h`](../../include/hydra.h).
+**pkg-config.** The bundled `hydra.pc` expects `/usr/local`. Name another
+folder with `--define-variable`:
 
-## Licence
+```bash
+export PKG_CONFIG_PATH="$H/lib/pkgconfig"
+cc -std=c11 first.c \
+   $(pkg-config --define-variable=prefix="$H" --cflags --libs hydra) -o first
+```
 
-`libhydra` is **MIT OR Apache-2.0** — deliberately not the GPL-3.0-or-later of
-the `hydra` command-line tool. Rust links statically, so a copyleft engine would
-propagate into every application that embeds it. A libhydra archive contains no
-GPL code. See [LICENSING.md](../../LICENSING.md).
+**Windows**, in a Visual Studio developer prompt:
+
+```bat
+cl /nologo /MT /std:c11 /I include first.c lib\hydra.lib ^
+   ws2_32.lib userenv.lib ntdll.lib advapi32.lib bcrypt.lib kernel32.lib
+```
+
+There is a CMake package file only in the Android archive. For other platforms
+the [Linux](linux.md#cmake) and [Windows](windows.md) pages have a few lines of
+CMake you can copy.
+
+## Six rules
+
+1. Start each config struct with `HYDRA_ENGINE_CONFIG_INIT` or
+   `HYDRA_JOB_CONFIG_INIT`. A struct set to zero by hand is refused.
+2. Free what hydra gives you with the matching `hydra_*_free`, never with
+   `free()`.
+3. Strings you pass in are copied. You can free them when the call returns.
+4. Read events in one place. Each event is delivered once.
+5. Check the return code. `HYDRA_ERR_AGAIN` means "nothing yet" and is not a
+   failure.
+6. Call `hydra_engine_destroy` last, when no other thread is using the engine.
+
+## Where to go next
+
+| Page | Read it for |
+|---|---|
+| [Using the engine](usage.md) | A full client, the job life cycle, events, errors, memory, threads and saving state |
+| [Recipes](recipes.md) | Mirrors, checksums, headers, login, proxy, limits, logging, and what is not supported |
+| [Reference](reference.md) | Every function, struct field, constant and default |
+| [Troubleshooting](troubleshooting.md) | Link errors, failed jobs and jobs that do not resume |
+| [Language bindings](bindings.md) | Python, Go, Swift, C++, C#, Dart and Zig |
+| [ABI specification](ABI.md) | What stays the same between versions |
+
+Platform pages: [Linux](linux.md), [macOS](macos.md), [Windows](windows.md),
+[Android](android.md), [iOS](ios.md), [other platforms](other-platforms.md).
+
+## License
+
+libhydra is **MIT OR Apache-2.0**. The `hydra` command is GPL-3.0-or-later, but
+the library contains no GPL code, so you can link it into a closed program. See
+[LICENSING.md](../../LICENSING.md). Ship the notices from
+`THIRD-PARTY-NOTICES.md` with your program.

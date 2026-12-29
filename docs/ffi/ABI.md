@@ -1,753 +1,300 @@
-# The `libhydra` ABI
+# The libhydra ABI
 
-This is the canonical specification of the C ABI that `libhydra` publishes.
-[`include/hydra.h`](../../include/hydra.h) is the machine-readable half — the
-declarations your compiler reads — and this document is the human-readable
-half: what the declarations mean, what may change, and what may not.
+This page is the specification of the C ABI: what the declarations in
+[`hydra.h`](../../include/hydra.h) promise, and what may change. To learn how to
+use the library, start with [getting started](README.md) and
+[using the engine](usage.md).
 
-The header is generated from
-[`crates/hydra-ffi/src/abi.rs`](../../crates/hydra-ffi/src/abi.rs) and
-[`exports.rs`](../../crates/hydra-ffi/src/exports.rs), so it can never describe
-a library that does not exist. This document is written by hand, so it can say
-things a `.h` file cannot.
+**The current ABI version is 1.**
 
-```text
-crates/hydra-ffi/src/{abi,exports}.rs      the implementation
-              │        cbindgen
-              ▼
-       include/hydra.h                     the published API surface
-              │
-              ▼
-       docs/ffi/ABI.md                     what it means and what is frozen
-              │
-              ▼
-   crates/hydra-ffi/abi/abi-1.manifest     the frozen layout, checked in CI
-```
+In short:
 
-**Current ABI version: 1.** `HYDRA_FFI_ABI_VERSION` in the header,
-`hydra_ffi_abi_version()` in the library. Compare them at startup and refuse to
-continue on a mismatch — everything below is void if they disagree.
-
----
+- A program built with an older `hydra.h` keeps working with a newer library that
+  has the same ABI version. You do not have to rebuild it.
+- The other way round is not promised. A newer header can name functions that an
+  older library does not have.
+- The library version (`1.0.0`) and the ABI version (`1`) are independent. The
+  library version tells you which features exist. The ABI version tells you the
+  layout.
+- The [experimental parts](#experimental-parts) are the exception. They can change
+  inside ABI 1.
 
 ## 1. Design principles
 
-`libhydra` is an **embeddable engine**, not a Rust-to-C wrapper. The difference
-shows up in almost every decision below, so it is worth stating plainly. A
-wrapper exposes whatever the Rust API happens to look like and asks the caller
-to cope; an embeddable engine picks a shape that a Go runtime, a JVM, a .NET
-host, a Swift actor and a plain C program can all hold on to, and then keeps
-that shape still.
+When two of these disagree, the first one in the list wins.
 
-The ABI prioritises, in this order:
-
-**Stable binary compatibility.** A program compiled against an older header
-keeps working against a newer library, without recompiling. This is the
-constraint that outranks the others; where elegance and stability disagree,
-stability wins and the ugliness is documented.
-
-**Explicit ownership.** Every allocation has exactly one owner and one named
-way to release it. Nothing is freed implicitly, nothing is freed twice, and no
-buffer's lifetime depends on a rule the caller has to remember.
-
-**Panic isolation.** No Rust panic crosses the boundary. Unwinding into a
-foreign frame is undefined behaviour in every host language; an internal
-failure becomes `HYDRA_ERR_INTERNAL` with the detail preserved.
-
-**Runtime independence.** The engine owns its threads. It needs no host event
-loop, no async runtime, no particular thread, and no cooperation from the
-caller's scheduler. No Rust `Future` appears anywhere in this ABI.
-
-**Thread safety.** The engine handle and every job operation are safe to call
-concurrently. The one exception — `hydra_engine_destroy` — is named, not
-implied.
-
-**Bounded asynchronous events.** State reaches the caller through a queue with
-a fixed capacity and defined drop semantics, so a slow consumer cannot make the
-engine allocate without limit and cannot miss the events that matter.
-
-**Cross-language interoperability.** Opaque handles, integer identities,
-fixed-width integers, UTF-8 strings, a return-code discipline, and no
-callbacks on the critical path. Every one of those is chosen because it is
-cheap in *all* the target languages rather than elegant in one.
-
-**Platform independence.** The same header, the same layout and the same
-semantics on Linux, macOS, Windows, Android and iOS. Where a platform genuinely
-differs, the difference is in a policy call the host makes, not in the ABI.
-
----
+1. **Stable binary interface.** Old programs keep working with new libraries.
+2. **One owner for all memory.** Each allocation has one owner and one function
+   that frees it.
+3. **No panics outside.** An internal failure becomes `HYDRA_ERR_INTERNAL`. It never
+   unwinds into your code.
+4. **No runtime needed.** The engine has its own threads. Your program needs no
+   event loop, no async runtime and no special thread.
+5. **Thread safety.** Every call is safe from any thread. The one exception is
+   `hydra_engine_destroy`.
+6. **Bounded events.** The event queue has a fixed limit and clear rules for what is
+   dropped.
+7. **Easy to call from other languages.** Opaque handles, integer ids, integers of
+   a fixed size, UTF-8 and return codes. No callback is required.
+8. **The same on every platform.** One header, one layout and one behavior.
 
 ## 2. Two products
 
-Hydra ships two things that are easy to confuse and should not be.
+| | `hydra` | `libhydra` |
+|---|---|---|
+| What | the command | the library |
+| License | GPL-3.0-or-later | MIT OR Apache-2.0 |
+| Version | its own | its own |
 
-```text
-hydra          the application  — CLI, desktop GUI, browser host   GPL-3.0-or-later
-libhydra       the engine       — stable C ABI, embeddable         MIT OR Apache-2.0
-```
+The library must never depend on the command. Rust links statically, so such a
+dependency would put GPL code into every program that uses the library. See
+[LICENSING.md](../../LICENSING.md).
 
-`hydra` is a program you run. `libhydra` is a library you build into a program
-of your own; it is a deliverable in its own right, with its own version, its
-own release archives, its own compatibility promise and its own licence. It
-must never gain a dependency on `hya-cli`, `hya-gui` or `hya-host` — Rust links
-statically, and a copyleft engine would propagate into every application that
-embeds it. See [LICENSING.md](../../LICENSING.md).
-
-The layering underneath:
-
-```text
-                    ┌───────────────┐   ┌───────────────┐
-                    │   hydra-gui   │   │   hydra-cli   │
-                    └───────┬───────┘   └───────┬───────┘
-                            │                   │
-              ┌─────────────▼───────────────────▼──────┐
-              │               libhydra                  │
-              │             stable C ABI                │
-              └─────────────────────┬───────────────────┘
-                                    │
-                          ┌─────────▼─────────┐
-                          │      hya-core     │
-                          │  adaptive engine  │
-                          └─────────┬─────────┘
-                                    │
-                          ┌─────────▼─────────┐
-                          │      hya-net      │
-                          │  network engine   │
-                          └───────────────────┘
-```
-
-Language bindings sit *above* `libhydra` and are independent of it. A binding
-consumes the published header and a prebuilt archive; it does not need this
-repository, a Rust toolchain, or any knowledge of `hya-core`:
-
-```text
-libhydra
-   ├── hydra-go
-   ├── hydra-python
-   ├── hydra-swift
-   ├── hydra-kotlin
-   └── hydra-dotnet
-```
-
-That is deliberate. A binding that has to be built in lockstep with the engine
-is a binding only this project can maintain. See
-[bindings.md](bindings.md) for what writing one involves.
-
----
+The library is a thin layer over two Rust crates: `hya-core`, which plans the
+ranges, and `hya-net`, which does the network work. Neither is visible in the ABI.
 
 ## 3. The ABI 1 stability policy
 
-This section is the contract. It is not a statement of intent; it is enforced
-mechanically, and the enforcement is described in [§6](#6-compatibility-testing).
+This is a promise, and [automatic checks](#6-compatibility-testing) enforce it.
 
 ### 3.1 What is frozen
 
-Within ABI version 1, for as long as ABI 1 exists:
+As long as the ABI version is 1:
 
-```text
-ABI 1
- ├── Existing fields      NEVER move          (offset is frozen)
- ├── Existing fields      NEVER change width  (size is frozen)
- ├── Existing fields      NEVER change meaning
- ├── Enumerators          NEVER change value, and a value is NEVER reused
- ├── Exported symbols     NEVER disappear, and NEVER change signature
- ├── Ownership rules      NEVER change
- ├── Struct layout        NEVER changes alignment or packing
- └── New fields           APPEND ONLY, and only to a size-prefixed struct
-```
-
-"Never changes meaning" is the one a compiler cannot check and the one that
-matters most. If `hydra_progress_t::bytes_per_second` were to switch from an
-instantaneous sample to a lifetime average, nothing would move, every assertion
-would pass, and every caller's speed readout would quietly start saying
-something else — `average_bytes_per_second` sits right next to it precisely so
-that neither has to. A field whose meaning must change gets a new field and a
-documented deprecation, not a redefinition.
+- A field never moves, never changes its size and never changes its meaning.
+- An enum value never changes and is never used again for something else.
+- An exported function never disappears and never changes its signature.
+- The rules about who frees what never change.
+- The size, alignment and packing of a struct never change, except as below.
 
 ### 3.2 What may be added
 
-Additions are allowed exactly where they cannot be observed by a program
-compiled against an older header:
-
 | Addition | Allowed | Why |
 |---|---|---|
-| A new exported function | yes | An old program does not call it. |
-| A new enumerator, with a value never used before | yes | An old program never receives it — see below. |
-| A new field appended to `hydra_engine_config_t` | yes | Size-prefixed; the library writes at most `size` bytes. |
-| A new field appended to `hydra_job_config_t` | yes | Same. |
-| A new field appended to any other struct | **no** | The caller allocates it; growing it would overrun the caller's buffer. |
-| A new struct type | yes | Nothing existing refers to it. |
-| Reusing one of the `reserved` bytes | yes | Documented as "must be zero"; a conforming caller wrote zeros. |
+| A new function | yes | An old program does not call it. |
+| A new enum value, with a number never used before | yes | It is never sent to a program that cannot know it. |
+| A new field at the end of `hydra_engine_config_t` or `hydra_job_config_t` | yes | These structs carry their own size. |
+| A new field in any other struct | **no** | The caller allocates it, so the library would write past its end. |
+| A new struct type | yes | Nothing uses it yet. |
+| A use for a `reserved` byte | yes | You set it to 0, so 0 keeps the old behavior. |
 
-The asymmetry between the two configuration structs and everything else is the
-whole forward-compatibility mechanism. `hydra_engine_config_t` and
-`hydra_job_config_t` begin with a `size` field that the caller sets to
-`sizeof` *their* struct — which is what `HYDRA_ENGINE_CONFIG_INIT` and
-`HYDRA_JOB_CONFIG_INIT` do for you. The library reads at most that many bytes
-and defaults everything past it. The init calls write the fields this build
-knows and **zero the rest, up to `size`**: a program built against a *newer*
-header than the library has fields the library cannot name, and zero is the
-value every appended field is defined to default from, so those fields are
-initialised too rather than left holding the caller's stack. Every other
-struct is either allocated by the library and handed to you, or allocated by
-you and filled in by the library at a size it must not guess at; neither can
-grow.
+**How the two config structs can grow.** Both start with `size`, which is the size
+of the struct in *your* header. The init macros set it. The library reads at most
+that many bytes and uses the default for everything after them. If your header is
+newer than the library, the init call sets the fields that the library does not
+know to 0, and 0 always means the default.
 
-**New enumerators and old programs.** A new enumerator is only safe because the
-library never *sends* one to a caller who cannot know it. A new `hydra_event_type_t`
-is not delivered to a queue drained by a program built against a header that
-predates it; a new `hydra_error_code_t` is only returned from a call that
-predates nothing, i.e. a new function. Where that cannot be arranged, the value
-does not get added inside ABI 1. In the other direction — values you pass *in* —
-the library validates every enum-typed field it reads and returns
-`HYDRA_ERR_INVALID_ARGUMENT` rather than trusting the bit pattern.
+**Enum values that you pass in** are checked. An unknown value gives
+`HYDRA_ERR_INVALID_ARGUMENT`.
 
-### 3.3 What forces ABI 2
+### 3.3 What needs ABI 2
 
-Any of the following makes the change ABI 2 rather than an amendment to ABI 1:
+- moving, resizing or removing a field;
+- a new number for an enum value, or a new use for an old number;
+- a new meaning for a field or an enum value;
+- removing a function, or changing its signature;
+- changing who frees what;
+- changing the thread safety of a call;
+- changing the drop rules or the order of events;
+- making a struct larger that does not carry its size.
 
-- moving, widening, narrowing or removing an existing field;
-- renumbering an enumerator, or reusing a retired value for something else;
-- changing what an existing field or enumerator means;
-- removing an exported function, or changing its signature or its ownership
-  semantics;
-- changing who frees what, or how;
-- changing the thread-safety guarantee of an existing call;
-- changing the event queue's drop or ordering guarantees;
-- growing a struct that is not size-prefixed.
+`HYDRA_FFI_ABI_VERSION` then becomes 2. The frozen layout of ABI 1 stays in the
+repository.
 
-When that happens, `HYDRA_FFI_ABI_VERSION` becomes `2`. It does **not** happen
-by gradually amending ABI 1 until the old rules no longer hold. A new ABI
-version gets its own frozen baseline
-(`crates/hydra-ffi/abi/abi-2.manifest`) and the ABI 1 baseline is kept, so that
-what ABI 1 promised remains inspectable after ABI 2 exists.
+### 3.4 The check at startup
 
-`HYDRA_FFI_ABI_VERSION` is **independent of the library version**. `libhydra`
-0.9 and 1.4 may both implement ABI 1; the library version tells you what
-features exist, the ABI version tells you what layout they have.
-
-### 3.4 The startup check
+Do this before any other call. A binding does it when it loads:
 
 ```c
 if (hydra_ffi_abi_version() != HYDRA_FFI_ABI_VERSION) {
-    /* The header this was compiled against and the library that loaded
-       disagree about the layout of every struct below. Nothing else in this
-       program means anything. */
-    return EXIT_FAILURE;
+    fprintf(stderr, "hydra.h and libhydra do not match\n");
+    exit(EXIT_FAILURE);
 }
 ```
 
-Do this before the first `hydra_engine_create`. A binding should do it in its
-module initialiser and refuse to load.
-
----
-
 ## 4. The contract
+
+[Using the engine](usage.md) shows these rules in practice.
 
 ### Ownership
 
-Memory allocated by hydra is freed by hydra, through the matching `*_free`
-function and **never** through `free()`. A statically linked `libhydra` may not
-share an allocator with your program, and on Windows it may not share a CRT; a
-cross-allocator free corrupts the heap intermittently and far from the call
-that caused it.
+Hydra frees the memory that hydra allocated, through the matching `*_free`
+function and **never** through `free()`. The library may not share an allocator
+with your program, and on Windows it may not share a C runtime.
 
-Strings you pass **in** are borrowed for the duration of that call only. hydra
-copies whatever it needs before returning, so you never have to keep a buffer
-alive on hydra's behalf.
-
-Every `*_free` accepts the null value, so a binding's destructor can be
-unconditional.
+Strings and arrays that you pass in are borrowed for that call only. Hydra copies
+what it needs. Every `*_free` function accepts an empty value.
 
 ### Encoding
 
-Every string crossing this boundary is UTF-8. Invalid UTF-8 supplied by a
-caller is `HYDRA_ERR_INVALID_ARGUMENT`, never a lossy conversion.
+Every string is UTF-8. Text from you that is not UTF-8 gives
+`HYDRA_ERR_INVALID_ARGUMENT`. It is never changed to fit.
 
 ### Language baseline
 
-C11 or later, or C++11 or later. The header uses fixed-width integer types and
-static assertions and does not attempt to support older dialects; every
-language this ABI targets can meet that baseline. Under a pre-C11 compiler the
-layout assertions fall back to a negative-length typedef, which fails just as
-loudly — that path is compiled in CI too, because MSVC treats a `.c` file as
-pre-C11 unless given `/std:c11`.
+C11 or C++11, or later. An older C compiler works too, because the header then
+uses another form for its layout checks. MSVC compiles a `.c` file in such a mode
+unless you give it `/std:c11`.
 
 ### Enum representation
 
-Every ABI-visible enum **value** is represented as a `uint32_t`. That is
-deliberately a statement about values rather than about enumeration types:
-under C++ and C23 the typedef names a real enum with `uint32_t` as its fixed
-underlying type, while under C11 the typedef *is* `uint32_t` and the
-enumerators are ordinary constants. C11 says nothing about the width of an
-enumeration type itself, so nothing here depends on it.
+Every enum value is a `uint32_t`. In C++ and C23 the type is a real enum of that
+size. In C11 and C17 the type *is* `uint32_t`.
 
-Note the asymmetry in struct fields. A field hydra **writes** — an event's
-kind, a snapshot's state, an error's code — is declared as the enum, because
-hydra constructs it. A field hydra **reads** from you is a `uint32_t` and is
-validated, because you can put any bit pattern in a struct field and an
-out-of-range enum value would otherwise be undefined behaviour on the Rust
-side.
+A field that hydra writes has the enum type, such as `kind` in an event. A field
+that hydra reads from you is a plain `uint32_t` and is checked, because you can
+put any number in it.
 
 ### Errors
 
-Every fallible call returns `hydra_error_code_t`. The detail behind it —
-message, errno, HTTP status — is in a **thread-local** slot readable with
-`hydra_last_error()`, cleared at the start of every call. Branch on the code;
-never parse the message.
+Every call that can fail returns `hydra_error_code_t`. The detail is kept for each
+thread and read with `hydra_last_error()`. The next hydra call on that thread
+clears it. Use the code in your logic, never the message.
 
-`HYDRA_ERR_AGAIN` is not a failure. It means "nothing to report right now", and
-the non-blocking event calls return it constantly — as does a
-`hydra_event_wait` that `hydra_event_wake` released. Use `HYDRA_IS_ERROR()`
-rather than a bare `!= HYDRA_OK` when you mean "something went wrong".
-
-### Panics
-
-No Rust panic crosses this boundary. An internal failure becomes
-`HYDRA_ERR_INTERNAL` with the detail preserved.
+`HYDRA_ERR_AGAIN` is not a failure. It means that there is nothing to report now.
 
 ### Threads
 
 | | |
 |---|---|
-| `hydra_engine_t *` | thread-safe |
-| job operations | thread-safe |
-| event consumption | thread-safe, but intended for ONE consumer |
-| `hydra_engine_destroy` | synchronisation-sensitive: must not race with any other call on the same engine |
-| event callback | runs on an engine thread, outside every internal lock; must not block |
-| log callback | runs on an engine thread with the sink held; must not call back into the engine |
+| engine and job calls | safe from any thread |
+| event calls | safe from any thread, but meant for one reader |
+| `hydra_engine_destroy` | must not run at the same time as any other call on that engine |
+| event callback | runs after hydra has released its locks |
+| log callback | runs while the log callback is locked |
 
-Each function's own comment in the header states whether it blocks and whether
-it allocates.
+A callback runs on an engine thread, or on your thread inside the hydra call that
+caused it. It must return fast and must not call hydra.
 
-**Re-entrancy.** The event callback is invoked after the event has been
-queued and after every internal lock has been released, so it may read state
-(`hydra_job_get_progress`, `hydra_job_get_snapshot`) and issue job commands
-(`hydra_job_pause`, `hydra_job_cancel`). It must not call
-`hydra_engine_shutdown`, `hydra_engine_destroy` or a blocking
-`hydra_event_wait`: each of those waits for the engine thread the callback is
-occupying. The log callback is stricter — it runs with the sink held, which is
-what makes `hydra_engine_set_log_callback(engine, NULL, …)` synchronous (once
-it returns, no delivery is in flight and `user_data` may be freed), and so it
-must not call back into the engine at all.
+When `hydra_engine_set_log_callback(engine, NULL, ...)` returns, no log callback is
+running. For the event callback there is no such promise.
 
-**Destroy while a callback is executing.** `hydra_engine_destroy` first stops
-every job and waits up to two seconds for transfers to stop (unless
-`hydra_engine_shutdown` already did), then gives the runtime half a second to
-wind down. A callback still executing past that is left to finish on its own
-thread: nothing the library owns is freed underneath it, because the engine's
-state is reference-counted and the thread holds a reference — but `user_data`
-is yours, and it must outlive the callback, not merely the destroy call.
+`hydra_engine_destroy` waits a limited time. A callback that is still running after
+that ends on its own thread. Hydra keeps its own memory alive for it, but
+`user_data` is yours and must live until the callback returns.
 
-### Runtime
-
-The engine owns its own threads. Your program needs no async runtime, no event
-loop and no particular thread. No Rust future appears in this ABI.
+`user_data` is never read and never freed by hydra.
 
 ### Bytes
 
-File data never crosses this ABI. hydra writes the object directly to its
-destination by positioned writes; this interface carries control, state,
-progress and errors only. That is what keeps resident memory independent of
-file size — a 40 GB download costs the same memory as a 4 MB one.
+File data never crosses the ABI. Hydra writes it to the file, so memory use does
+not grow with the size of the file.
 
 ### Credentials
 
 Passwords, proxy passwords and the `Authorization`, `Proxy-Authorization` and
-`Cookie` headers never appear in a job snapshot, an event, an error message,
-the log sink, the metrics, or the persisted state file. Userinfo embedded in a
-URL (`ftp://user:pass@host/path`) is stripped at `hydra_job_create()` and moved
-into the job's credentials, so the URL hydra stores and reports carries no
-secret either. A restored job therefore comes back without its credentials by
-design — re-arm it with `hydra_job_set_credentials()`.
+`Cookie` headers never appear in a snapshot, an event, an error message, a log
+line, the counters or the state file. A login inside a URL is taken out of it when
+you create the job.
+
+The user name is in the state file, and so is the rest of the URL. A token in the
+query part of a URL is not removed.
 
 ### Rate limits
 
-```text
-engine_max = hydra_engine_config_t.max_bytes_per_second   (0 = none)
-job_max    = hydra_job_config_t.max_bytes_per_second      (0 = none)
+| Engine limit | Job limit | The job moves at |
+|---|---|---|
+| 0 | 0 | full speed |
+| 0 | set | at most the job limit |
+| set | 0 | its share of the engine limit |
+| set | set | the lower of the two |
 
-job_max == 0 and engine_max == 0  ->  unlimited
-job_max  > 0                      ->  that job alone is capped at job_max
-engine_max  > 0                   ->  every job shares ONE limiter at
-                                      engine_max, so the cap is a true
-                                      aggregate across all of them
-```
-
-Both apply at once when both are set: a job under an engine-wide cap *and* one
-of its own moves at whichever is lower at that moment, and the aggregate
-guarantee is not given up by the jobs that set their own.
-
-Every cap is read live, on every read. `hydra_engine_set_max_bytes_per_second`
-and `hydra_job_set_max_bytes_per_second` therefore bind a transfer that is
-**already running**, in both directions, including a job that started with no
-cap at all.
+The engine limit is for all jobs together. Both limits can change during a
+download.
 
 ### Destinations
 
-In this ABI version a destination is a filesystem path, and that is all. It is
-enough for Linux, macOS, Windows and for an app-private directory on Android or
-iOS. It is **not** enough for a content URI, a security-scoped resource or a
-document-provider handle, and a future ABI may add other destination kinds
-alongside the path. Do not assume a path is permanently the only storage model;
-do assume it will keep working.
+In this version a destination is a file path. A later version can add other kinds,
+such as a content URI on Android. The path will keep working.
 
 ### Persistence
 
-The state file is written **atomically** — a temporary file and a rename — so a
-process death mid-write cannot leave a truncated one. Atomic is not the same as
-durable: hydra does not `fsync` the file or its directory, so a sudden power
-loss may lose the most recent snapshot entirely, and you get the previous
-consistent one instead. Nothing is ever half-written; the newest write may
-simply not be there. Do not read more into "atomic" than that.
+The state file is written to a temporary file and then renamed, so you never see
+half of one. It is not forced to the disk with `fsync`. After a sudden power loss
+you can get the version before the last one.
 
-`state_path` is this version's persistence mechanism: hydra owns the file and
-its format. A future ABI may add host-managed persistence, so that an
-application can put job state in Room, Core Data or its own database. Do not
-depend on the file's contents or its format — only on the API.
+The format of the file is private and can change. Use only the API to read it.
 
 ### Job identity
 
-A job is a `uint64_t`, not a pointer. Job 1842 survives an app restart, a UI
-rebuild, a killed Android service and an engine recreated from a state file.
-The application owns identity, hydra owns download state, the operating system
-owns execution.
+A job is a `uint64_t`. The number stays the same when the program restarts and
+restores the state file.
 
-### Stability of individual items
+### Experimental parts
 
-Everything in the header is **stable** except `hydra_job_get_sources`,
-`hydra_source_info_t` and `hydra_source_array_t`, which are **experimental**
-and may change within ABI 1, and the event callback (see below), which is
-experimental for the same reason.
+These can change inside ABI 1:
 
----
+- `hydra_job_get_sources`, `hydra_source_info_t` and `hydra_source_array_t`;
+- `hydra_event_set_callback`.
+
+Everything else is stable.
 
 ## 5. The event queue
 
-### Why the queue is the primitive
-
-The queue is the fundamental integration mechanism and callbacks are an
-optional convenience. That ordering is not an accident of implementation; it is
-the single decision that makes this ABI usable from more than one language.
-
-A foreign callback behaves differently in every runtime that would consume one.
-Go must cross the cgo boundary and cannot safely call into Go from an arbitrary
-C thread without care; the JVM requires the thread to be attached before any
-JNI call and detached afterwards; .NET needs the delegate rooted for as long as
-native code can reach it; Swift and Dart have their own rules about which
-thread may touch which object; Python has to acquire the GIL. A callback-first
-ABI would push all five of those problems onto the binding author, and each of
-them is a class of crash that only appears under load.
-
-A queue has none of that. The host calls in on a thread it already owns, at a
-time it chooses, and gets a value:
-
-```text
-                    Hydra engine
-                          │
-                          ▼
-                 bounded event queue
-                          │
-      ┌───────────┬───────┴───┬───────────┬──────────┐
-      ▼           ▼           ▼           ▼          ▼
-  Go channel  Kotlin Flow  Swift       Dart      C# IAsyncEnumerable
-                           AsyncStream Stream
-```
-
-Each of those is the idiomatic asynchronous type of its language, and each is a
-loop around `hydra_event_wait()` on a thread the host already manages. That is
-the whole binding.
-
-Callbacks remain available — `hydra_event_set_callback()` — and remain marked
-experimental. They are a convenience layer over the queue, not the foundation
-of it, and nothing in this ABI requires you to use one.
+The queue is the main way to learn what happens. The callback is an extra. Go, the
+JVM, .NET, Swift and Python all have different rules for a call that comes from a
+foreign thread. With a queue, you call hydra from your own thread, and no such rule
+matters.
 
 ### Bounds and drops
 
-The queue is bounded, so:
-
-- progress events **coalesce**: at most one pending per job, and a newer sample
-  replaces an older one;
-- terminal events (`COMPLETED`, `FAILED`, `CANCELLED`, `ENGINE_SHUTDOWN`) are
-  **never dropped**;
-- life-cycle events drop oldest-first once the bound is reached, and every drop
-  is counted in `hydra_event_t.dropped_events`.
-
-A consumer that falls behind therefore loses resolution, never outcomes.
+- Progress events are merged. At most one waits for each job, and a newer one
+  replaces it.
+- `COMPLETED`, `FAILED`, `CANCELLED` and `ENGINE_SHUTDOWN` are **never dropped**.
+- When the queue is full, the oldest of the other events is dropped, and
+  `dropped_events` counts it.
 
 ### Ordering
 
-Guaranteed **within a single job**, and only there. It is a *partial* order,
-not a single sequence — a job can fail while resolving, so `RESOLVED` is not
-something every run reaches:
+The order is guaranteed within one job, and only there:
 
 ```text
-JOB_CREATED -> JOB_QUEUED -> JOB_STARTED
+JOB_CREATED, then JOB_QUEUED, then JOB_STARTED
 
-after JOB_STARTED, in this relative order where they occur at all:
-    RESOLVED        at most once per attempt, once size and range support
-                    are known
-    PROGRESS        zero or more times, only after RESOLVED
-    RETRYING        zero or more times
-    STALLED         zero or more times
-    SOURCE_CHANGED  zero or more times
-    VERIFYING       at most once, and always before COMPLETED
+after JOB_STARTED, where they occur:
+    RESOLVED        at most once in each try
+    PROGRESS        only after RESOLVED
+    RETRYING        between two tries
+    STALLED         any time
+    SOURCE_CHANGED  any time
+    VERIFYING       at most once, before COMPLETED
 
-PAUSED -> RESUMED, and a RESUMED job re-enters at JOB_QUEUED
-
-COMPLETED, FAILED and CANCELLED are terminal: each is that job's last event
-until the job is started again, and exactly one of them ends an attempt that
-was not paused. Any of them may follow JOB_STARTED directly — a bad URL fails
-before RESOLVED, a cancel can land at any point.
+PAUSED, COMPLETED, FAILED or CANCELLED is the last event
+until the job is started again
 ```
 
-"Last" is enforced, not hoped for: queueing PAUSED or a terminal event discards
-that job's pending progress sample, so a consumer never sees a PROGRESS for a
-job it has already seen finish. The event itself carries the final
-`progress`.
+Any of the last events can follow JOB_STARTED directly. A job that is cancelled
+or paused while it waits in the queue has no JOB_STARTED. When a job pauses or
+ends, its waiting progress event is thrown away, so no progress follows the end.
 
-There is **no** ordering guarantee between events belonging to different jobs.
-Two jobs run concurrently on threads hydra owns, so an application must treat
-each job's stream as independent — which is also what makes the queue easy to
-demultiplex into one stream per job in a binding.
+A resumed job sends RESUMED and starts again at JOB_QUEUED. Do not depend on the
+order of these two.
+
+The library version 1.0.0 does not send STALLED and SOURCE_CHANGED. A later
+version can.
 
 ### One consumer
 
-Several threads may call the event functions safely, but every event is
-delivered **exactly once**. A thread draining the queue while waiting for job A
-will consume and discard job B's completion unless it keeps it. Drain in one
-place and dispatch from there.
+Each event is delivered exactly once. A thread that waits for job A and throws
+away the rest also throws away the end of job B. Read in one place and pass the
+events on from there.
 
 ### Waking the consumer
 
-`hydra_event_wake()` releases every thread blocked in `hydra_event_wait()`,
-including one waiting with `HYDRA_WAIT_FOREVER`; the released calls return
-`HYDRA_ERR_AGAIN` and consume nothing. It is how a host tells its own consumer
-thread to look at a flag of its own without shutting the engine down. A wake
-is not remembered: one issued while nobody is waiting does nothing, so a
-consumer that must be stopped checks its flag *after* every return rather than
-relying on a single wake landing.
-
-### Callback pointers
-
-`user_data` is **never** owned by hydra and is **never** freed by hydra. It is
-stored, never dereferenced, and handed back to your function verbatim. It must
-outlive the callback registration; freeing it while a callback is installed is a
-use-after-free in your program, not in hydra's. This applies to both
-`hydra_event_set_callback()` and `hydra_engine_set_log_callback()`.
-
----
+`hydra_event_wake()` makes every waiting `hydra_event_wait()` return
+`HYDRA_ERR_AGAIN`. It is not remembered: with nobody waiting, it does nothing.
 
 ## 6. Compatibility testing
 
-The promises in [§3](#3-the-abi-1-stability-policy) are worth exactly as much
-as the machinery that refuses to let them be broken. Four independent checks
-run on every pull request, on Linux, macOS and Windows.
+These checks run for every change, on Linux, macOS and Windows.
 
-### 6.1 The header cannot drift from the implementation
-
-`scripts/gen-ffi-header.sh --check` regenerates `include/hydra.h` from the Rust
-definitions and fails if the committed file would change. A header that
-describes a library that does not exist is worse than no header.
-
-```bash
-make header-check
-```
-
-### 6.2 Both sides agree about layout
-
-Two independent tables of struct sizes and field offsets:
-`crates/hydra-ffi/src/abi.rs` is checked by `rustc`, and
-`crates/hydra-ffi/abi-layout.h` — appended to every generated header — is
-checked by *your* compiler. Duplication is the point. A padding rule or an enum
-width that differs on a particular toolchain is invisible to either table
-alone, and shows up at run time as a caller reading the wrong bytes out of a
-struct that compiled and linked perfectly.
-
-### 6.3 The layout has not moved since ABI 1 was published
-
-`crates/hydra-ffi/abi/abi-1.manifest` is the frozen ABI: every enumerator's
-value, every field's offset and width, every struct's size, every exported
-symbol. `scripts/ffi-abi-compat.sh` derives the same facts from the current
-header and enforces the rules of §3.1 and §3.2 against it — additions pass,
-movements fail.
-
-```bash
-make ffi-compat
-```
-
-It deliberately does not diff. A diff would reject the appends §3.2 permits,
-and then nobody could ever add a field. The check is asymmetric: everything in
-the baseline must still be true, and the current header may say more.
-
-The manifest is regenerated with `scripts/ffi-abi-compat.sh --update`, which is
-for two occasions only — appending within the rules, and starting a new ABI
-version. It is never the way to make a failure go away.
-
-### 6.4 Old header, new library
-
-Every other program in this repository is compiled against the header sitting
-next to the library it links, which is the one arrangement a stable ABI does
-not need to be stable for. The interesting case is the program somebody
-compiled two releases ago and has not rebuilt: its struct sizes, its enumerator
-values and its inline helpers are frozen inside its object file, and today's
-library has to still fit them.
-
-`scripts/ffi-c-example.sh` extracts `include/hydra.h` from **every release tag
-that published one**, builds `examples/ffi-c/compat_probe.c` against each, links
-each against the archive built from the working tree, and runs them. The probe
-puts a guard wall of known bytes immediately after every struct the caller
-allocates, so a library that wrote one byte past where the old header's struct
-ended is caught there rather than in somebody's corrupted stack frame months
-later.
-
-```bash
-make ffi-test
-```
-
-### 6.5 The matrix
-
-| | Linux | macOS | Windows |
-|---|---|---|---|
-| compiler | GCC and Clang | Apple Clang | MSVC `cl` |
-| C dialects | `c99`, `c11`, `c17` | `c99`, `c11`, `c17` | default (pre-C11), `c11`, `c17` |
-| C++ dialects | `c++11`, `c++17` | `c++11`, `c++17` | `c++14`, `c++17` |
-| `sizeof` / `offsetof` / enum values | ✓ | ✓ | ✓ |
-| symbols present in the archive | ✓ | ✓ | ✓ |
-| frozen-manifest conformance | ✓ | ✓ | ✓ |
-| old header + new library | ✓ | ✓ | ✓ |
-
-Three platforms because the failures this exists to catch are platform-specific
-by nature: a struct that packs differently, a symbol the linker cannot find, a
-system library the static archive needs and does not declare. A Linux-only run
-would find none of them. The pre-C11 column is not redundant either — it is the
-dialect a consumer's existing MSVC project most likely uses, and the only one
-that compiles the header's fallback assertion path.
-
-**Not covered: new header + old library.** There is nothing to test. A newer
-header may declare a function the older library does not define, and the link
-fails — loudly, at build time, which is the correct outcome. The ABI makes no
-promise in that direction and the startup version check exists to catch the
-runtime form of it.
-
-### 6.6 Everything at once
-
-```bash
-make header-check   # the header matches the Rust
-make ffi-compat     # the layout matches the frozen ABI 1 baseline
-make ffi-test       # the Rust suite, the C/C++ conformance program, and
-                    # every published header against this library
-```
-
----
-
-## 7. A checklist for binding authors
-
-1. Check `hydra_ffi_abi_version()` against `HYDRA_FFI_ABI_VERSION` before
-   anything else, and refuse to load on a mismatch.
-2. Initialise configuration structs with `HYDRA_ENGINE_CONFIG_INIT` /
-   `HYDRA_JOB_CONFIG_INIT`, never with a hand-written size.
-3. Build your asynchronous type on `hydra_event_wait()`, on a thread you own.
-   Drain in exactly one place.
-4. Treat `HYDRA_ERR_AGAIN` as "nothing yet", not as an error.
-5. Read the detail with `hydra_last_error()` on the same thread that made the
-   failing call, and branch on the code rather than the message.
-6. Free everything hydra gave you with the matching `*_free`, and nothing with
-   `free()`.
-7. Keep `user_data` alive for as long as a callback is installed.
-8. Surface job identity as an integer your caller can store, not as a handle.
-9. Never log a `hydra_error_t` message expecting it to be secret-free — it is,
-   but do not add credentials of your own to it.
-10. Pin the ABI version you support, and say so in your binding's README.
-
-See [bindings.md](bindings.md) for worked examples in Go, Python, C#, Dart, Zig
-and C++.
-
----
-
-## 8. The exported symbols
-
-Every function `include/hydra.h` declares, in the order the header groups
-them. This is the index; the header comment on each is the contract, and
-[§6.1](#61-the-header-cannot-drift-from-the-implementation) is what keeps the
-two from disagreeing. "Blocking" here means the call may wait on something
-other than a lock held briefly by another hydra call.
-
-### Version and errors
-
-| Symbol | What it does | Notes |
+| Check | Command | What it proves |
 |---|---|---|
-| `hydra_ffi_abi_version` | The ABI version the library implements. | Check against `HYDRA_FFI_ABI_VERSION` first. |
-| `hydra_ffi_version_string` | The library version, as a static string. | Never freed. |
-| `hydra_error_name` | The stable spelling of an error code. | Static string; unknown codes give `HYDRA_ERR_UNKNOWN`. |
-| `hydra_last_error` | The detail behind this thread's last failure. | Thread-local; allocates `message`. |
-| `hydra_error_free` | Release an error's message. | NULL-safe; repeat-safe. |
-| `hydra_string_free` | Release a `hydra_string_t`. | NULL-safe. |
-| `hydra_succeeded`, `hydra_failed`, `hydra_is_error` | The classifiers behind `HYDRA_SUCCEEDED()`, `HYDRA_FAILED()`, `HYDRA_IS_ERROR()`. | `static inline` in the header, not in the library. |
+| Header is current | `make header-check` | `hydra.h` matches the Rust code it is made from. |
+| Layout, both sides | every build | The Rust compiler and *your* C compiler check the same table of sizes and offsets. |
+| Layout is frozen | `make ffi-compat` | Every size, offset, value and symbol in `crates/hydra-ffi/abi/abi-1.manifest` is still true. Additions pass, moves fail. |
+| Old header, new library | `make ffi-test` | A test program, built with each header that was ever published, runs with today's library. |
+| C and C++ dialects | `make ffi-test` | The header compiles as C99, C11 and C17, and as C++11 to C++17. |
 
-### Configuration
-
-| Symbol | What it does | Notes |
-|---|---|---|
-| `hydra_engine_config_init` | Defaults into a caller-sized `hydra_engine_config_t`. | Use `HYDRA_ENGINE_CONFIG_INIT`. |
-| `hydra_job_config_init` | Defaults into a caller-sized `hydra_job_config_t`. | Use `HYDRA_JOB_CONFIG_INIT`. |
-| `hydra_runtime_policy_init` | The permissive policy: any network, full power. | |
-
-### Engine
-
-| Symbol | What it does | Notes |
-|---|---|---|
-| `hydra_engine_create` | Create an engine and its threads. | NULL on failure; detail in `hydra_last_error`. |
-| `hydra_engine_shutdown` | Pause every job, persist, close the queue. | Blocking up to `timeout_ms`; idempotent. |
-| `hydra_engine_destroy` | Release everything the engine owns. | Must not race with any other call; see §4. |
-| `hydra_engine_set_policy`, `hydra_engine_get_policy` | Replace or read the platform policy. | Applies to jobs started afterwards. |
-| `hydra_engine_set_max_bytes_per_second` | The engine-wide rate ceiling. | Live; 0 = none. |
-| `hydra_engine_set_max_jobs` | How many jobs may execute at once. | Never preempts. |
-| `hydra_engine_get_metrics` | The engine's lifetime counters. | |
-| `hydra_engine_list_jobs` | Every job id, in creation order. | Allocates; `hydra_job_id_array_free`. |
-| `hydra_job_id_array_free` | Release a job-id array. | NULL-safe; repeat-safe. |
-| `hydra_engine_snapshot` | Write the state file now. | Blocking (file I/O); needs `state_path`. |
-| `hydra_engine_restore` | Load jobs from the state file, all paused. | Blocking (file I/O); credentials not restored. |
-| `hydra_engine_set_log_callback` | Install or clear the diagnostics sink. | Per engine; see the re-entrancy rule in §4. |
-
-### Jobs
-
-| Symbol | What it does | Notes |
-|---|---|---|
-| `hydra_job_create` | Create a job from a URL list. | Nothing runs unless `auto_start`. |
-| `hydra_job_start` | Start, or restart from the range map. | Legal from created, paused, failed, cancelled. |
-| `hydra_job_pause` | Stop, keeping everything needed to resume. | Asynchronous; `HYDRA_EVENT_PAUSED` when done. |
-| `hydra_job_resume` | Continue a paused job. | Paused only; `hydra_job_start` for the rest. |
-| `hydra_job_cancel` | End a job, keeping or removing the partial file. | Removes a file only if an attempt ever ran. |
-| `hydra_job_remove` | Forget a job and its persisted record. | Not while running; never touches the file. |
-| `hydra_job_set_credentials` | Set or clear the login. | Next attempt; for restored jobs. |
-| `hydra_job_set_output_path` | Re-aim the destination. | Not while active. |
-| `hydra_job_set_max_bytes_per_second` | The job's own rate ceiling. | Live; 0 = none. |
-| `hydra_job_get_state`, `hydra_job_get_progress` | Read state or progress. | Copies; nothing to free. |
-| `hydra_job_get_snapshot` | An owned, consistent picture of a job. | Allocates; `hydra_job_snapshot_free`. |
-| `hydra_job_snapshot_free` | Release a snapshot's strings. | NULL-safe; repeat-safe. |
-| `hydra_job_get_sources` | Per-source contribution. | **Experimental.** Allocates; `hydra_source_array_free`. |
-| `hydra_source_array_free` | Release a source array. | NULL-safe; repeat-safe. |
-
-### Events
-
-| Symbol | What it does | Notes |
-|---|---|---|
-| `hydra_event_next` | The next pending event, or `HYDRA_ERR_AGAIN`. | Non-blocking. |
-| `hydra_event_wait` | Wait up to `timeout_ms` for an event. | `HYDRA_WAIT_FOREVER` waits indefinitely. |
-| `hydra_event_wake` | Release every blocked `hydra_event_wait`. | Released calls return `HYDRA_ERR_AGAIN`. |
-| `hydra_event_set_callback` | Install or clear the convenience callback. | **Experimental.** Supplements the queue. |
-
-### Metalink
-
-| Symbol | What it does | Notes |
-|---|---|---|
-| `hydra_metalink_parse`, `hydra_metalink_open`, `hydra_metalink_fetch` | Read a document from memory, a file, or a URL. | `fetch` blocks; documents are capped at 4 MiB. |
-| `hydra_metalink_free` | Release a document. | NULL-safe; repeat-safe. |
-| `hydra_metalink_version` | Which dialect the document is. | |
-| `hydra_metalink_files` | Every file entry. | Allocates; `hydra_metalink_file_array_free`. |
-| `hydra_metalink_file_array_free` | Release a file array. | NULL-safe; repeat-safe. |
-| `hydra_metalink_mirrors` | One entry's mirrors, ranked. | Allocates; `hydra_metalink_url_array_free`. |
-| `hydra_metalink_url_array_free` | Release a mirror array. | NULL-safe; repeat-safe. |
-| `hydra_metalink_find_file` | An entry's index by name. | |
-| `hydra_job_create_from_metalink` | A job for one entry, with the document's attestation. | `urls` in the config are ignored. |
+If a static assertion in `hydra.h` fails in your build, your compiler lays out a
+struct in a different way. Do not remove the assertion. Please report it.

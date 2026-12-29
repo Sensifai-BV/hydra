@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iOS: libhydra | Hydra</title>
+<meta name="description" content="Use libhydra from iOS with Hydra.xcframework.">
+<link rel="canonical" href="https://hydra.sensifai.com/libhydra/ios.html">
+<meta property="og:title" content="iOS: libhydra">
+<meta property="og:description" content="Use libhydra from iOS with Hydra.xcframework.">
+<meta property="og:url" content="https://hydra.sensifai.com/libhydra/ios.html">
+<meta property="og:image" content="https://hydra.sensifai.com/logo.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Hydra">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101211">
+<link rel="icon" type="image/png" href="../logo-64.png">
+<script>try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header>
+<a class="brand" href=".././"><img src="../logo-64.png" alt="" width="28" height="28">Hydra</a>
+<nav aria-label="Main"><a href="../install.html">Install</a><a href="../features.html">Features</a><a href="../cli.html">CLI</a><a href="../libhydra/" aria-current="page">libhydra</a><a class="github" href="https://github.com/Sensifai-BV/hydra">GitHub<span class="stars" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .9l2.2 4.5 4.9.7-3.5 3.5.8 4.9L8 12.2l-4.4 2.3.8-4.9L.9 6.1l4.9-.7z"/></svg><b></b></span></a><button class="theme" type="button" aria-label="Dark theme"><svg viewBox="0 0 24 24" aria-hidden="true"><mask id="crescent"><rect width="24" height="24" fill="#fff" stroke="none"/><circle class="shade" cx="17" cy="7" r="7" fill="#000"/></mask><circle class="disc" cx="12" cy="12" r="5" mask="url(#crescent)"/><path class="rays" d="M12 1.5v2M12 20.5v2M1.5 12h2M20.5 12h2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M4.6 19.4L6 18M18 6l1.4-1.4"/></svg></button></nav>
+</header>
+<div id="content">
+<div class="doc"><nav class="side" aria-label="Contents"><p>Guides</p><ul><li><a href="index.html">Getting started</a></li><li><a href="usage.html">Using the engine</a></li><li><a href="recipes.html">Recipes</a></li><li><a href="reference.html">Reference</a></li><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="bindings.html">Language bindings</a></li><li><a href="abi.html">ABI specification</a></li><li><a href="linux.html">Linux</a></li><li><a href="macos.html">macOS</a></li><li><a href="windows.html">Windows</a></li><li><a href="android.html">Android</a></li><li><a href="ios.html" aria-current="page">iOS</a></li><li><a href="other-platforms.html">Other platforms</a></li></ul><p>On this page</p><ul><li><a href="#the-archive">The archive</a></li>
+<li><a href="#add-it-to-a-project">Add it to a project</a></li>
+<li><a href="#use-it-from-swift">Use it from Swift</a></li>
+<li><a href="#app-life-cycle">App life cycle</a></li>
+<li><a href="#where-to-save">Where to save</a></li>
+<li><a href="#low-power-mode">Low Power Mode</a></li>
+<li><a href="#network-rules">Network rules</a></li></ul></nav><main><h1 id="libhydra-on-ios">libhydra on iOS</h1>
+<p>iOS decides when your app runs. Hydra downloads only while it runs. When iOS suspends the app, the engine stops with it. So save the state in time, and continue when the app is back.</p>
+<h2 id="the-archive">The archive</h2>
+<pre class="text"><code>libhydra-&lt;version&gt;-apple.zip
+    Hydra.xcframework/    iOS device (arm64), iOS simulator (arm64 and x86_64),
+                          macOS (arm64 and x86_64)
+    Package.swift         for the Swift Package Manager</code></pre>
+<p>The libraries are static.</p>
+<h2 id="add-it-to-a-project">Add it to a project</h2>
+<p>In Xcode, drag <code>Hydra.xcframework</code> into the project. In the target, under <strong>General</strong>, set it to <strong>Do Not Embed</strong>.</p>
+<p>Or use it as a local Swift package:</p>
+<pre class="sourceCode swift"><code class="sourceCode swift"><span class="op">.</span>package<span class="op">(</span>path<span class="op">:</span> <span class="st">&quot;third_party/libhydra-apple&quot;</span><span class="op">)</span></code></pre>
+<p>Then write <code>import Hydra</code>. You need no bridging header.</p>
+<h2 id="use-it-from-swift">Use it from Swift</h2>
+<p><a href="bindings.html#swift">Language bindings</a> has a complete <code>Engine</code> class with an <code>AsyncStream</code> of events. Two rules matter most:</p>
+<ul>
+<li><strong>Compare codes with <code>.rawValue</code>.</strong> Functions return a <code>UInt32</code>, and the constants are enum values. <code>code == HYDRA_OK</code> does not compile, <code>code == HYDRA_OK.rawValue</code> does.</li>
+<li><strong>Free with hydra’s own functions:</strong></li>
+</ul>
+<pre class="sourceCode swift"><code class="sourceCode swift"><span class="kw">func</span> <span class="fu">snapshot</span><span class="op">(</span><span class="va">_</span> <span class="va">engine</span><span class="op">:</span> <span class="dt">OpaquePointer</span><span class="op">,</span> <span class="va">_</span> <span class="va">job</span><span class="op">:</span> <span class="dt">hydra_job_id_t</span><span class="op">)</span> -&gt; <span class="op">(</span><span class="va">String</span><span class="op">,</span> <span class="va">UInt64</span><span class="op">)</span>? <span class="op">{</span>
+    <span class="kw">var</span> <span class="va">snap</span> <span class="op">=</span> hydra_job_snapshot_t<span class="op">()</span>
+    <span class="cf">guard</span> hydra_job_get_snapshot<span class="op">(</span>engine<span class="op">,</span> job<span class="op">,</span> <span class="op">&amp;</span>snap<span class="op">)</span> <span class="op">==</span> HYDRA_OK<span class="op">.</span>rawValue <span class="cf">else</span> <span class="op">{</span>
+        <span class="kw">return</span> <span class="kw">nil</span>
+    <span class="op">}</span>
+    <span class="cf">defer</span> <span class="op">{</span> hydra_job_snapshot_free<span class="op">(&amp;</span>snap<span class="op">)</span> <span class="op">}</span>
+    <span class="kw">let</span> <span class="va">name</span> <span class="op">=</span> snap<span class="op">.</span>file_name<span class="op">.</span>data<span class="op">.</span>map <span class="op">{</span> String<span class="op">(</span>cString<span class="op">:</span> $<span class="dv">0</span><span class="op">)</span> <span class="op">}</span> <span class="op">??</span> <span class="st">&quot;&quot;</span>
+    <span class="kw">return</span> <span class="op">(</span>name<span class="op">,</span> snap<span class="op">.</span>progress<span class="op">.</span>bytes_downloaded<span class="op">)</span>
+<span class="op">}</span></code></pre>
+<h2 id="app-life-cycle">App life cycle</h2>
+<table>
+<thead>
+<tr>
+<th>When</th>
+<th>Do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The app starts</td>
+<td>Create the engine with a <code>state_path</code>, call <code>hydra_engine_restore</code>, and start the jobs you want.</td>
+</tr>
+<tr>
+<td>The app goes to the background</td>
+<td>Ask for background time and call <code>hydra_engine_snapshot</code>.</td>
+</tr>
+<tr>
+<td>The background time ends</td>
+<td><code>hydra_engine_shutdown</code>. It pauses the jobs and saves them.</td>
+</tr>
+<tr>
+<td>The app comes back</td>
+<td>Create a new engine and restore. An engine cannot start again after a shutdown.</td>
+</tr>
+</tbody>
+</table>
+<pre class="sourceCode swift"><code class="sourceCode swift"><span class="kw">var</span> <span class="va">task</span> <span class="op">=</span> UIBackgroundTaskIdentifier<span class="op">.</span>invalid
+task <span class="op">=</span> UIApplication<span class="op">.</span>shared<span class="op">.</span>beginBackgroundTask<span class="op">(</span>withName<span class="op">:</span> <span class="st">&quot;hydra&quot;</span><span class="op">)</span> <span class="op">{</span>
+    _ <span class="op">=</span> hydra_engine_shutdown<span class="op">(</span>engine<span class="op">,</span> <span class="dv">2_000</span><span class="op">)</span>
+    UIApplication<span class="op">.</span>shared<span class="op">.</span>endBackgroundTask<span class="op">(</span>task<span class="op">)</span>
+    task <span class="op">=</span> <span class="op">.</span>invalid
+<span class="op">}</span>
+_ <span class="op">=</span> hydra_engine_snapshot<span class="op">(</span>engine<span class="op">)</span></code></pre>
+<p>This gives you some seconds, not minutes. For a download that must go on while the app is suspended, use a background <code>URLSession</code>. That transfer belongs to the system, and hydra has no part in it.</p>
+<h2 id="where-to-save">Where to save</h2>
+<p><code>output_path</code> is a file path:</p>
+<pre class="sourceCode swift"><code class="sourceCode swift"><span class="kw">let</span> <span class="va">path</span> <span class="op">=</span> FileManager<span class="op">.</span><span class="kw">default</span>
+    <span class="op">.</span>urls<span class="op">(</span><span class="cf">for</span><span class="op">:</span> <span class="op">.</span>documentDirectory<span class="op">,</span> <span class="cf">in</span><span class="op">:</span> <span class="op">.</span>userDomainMask<span class="op">)[</span><span class="dv">0</span><span class="op">]</span>
+    <span class="op">.</span>appendingPathComponent<span class="op">(</span><span class="st">&quot;big.iso&quot;</span><span class="op">).</span>path</code></pre>
+<p>The Application Support folder may not exist yet. Create it before you use it for a download.</p>
+<p>For a place that the user chose, call <code>url.startAccessingSecurityScopedResource()</code>, give <code>url.path</code> to hydra, and stop the access after the last event of the job.</p>
+<p>Set <code>isExcludedFromBackup</code> on large files that should not go into the iCloud backup.</p>
+<h2 id="low-power-mode">Low Power Mode</h2>
+<p>Hydra does not read any setting of the device. Tell it:</p>
+<pre class="sourceCode swift"><code class="sourceCode swift"><span class="kw">var</span> <span class="va">policy</span> <span class="op">=</span> hydra_runtime_policy_t<span class="op">()</span>
+_ <span class="op">=</span> hydra_runtime_policy_init<span class="op">(&amp;</span>policy<span class="op">)</span>
+<span class="cf">if</span> ProcessInfo<span class="op">.</span>processInfo<span class="op">.</span>isLowPowerModeEnabled <span class="op">{</span>
+    policy<span class="op">.</span>power_mode <span class="op">=</span> HYDRA_POWER_BATTERY_SAVER<span class="op">.</span>rawValue
+<span class="op">}</span>
+_ <span class="op">=</span> hydra_engine_set_policy<span class="op">(</span>engine<span class="op">,</span> <span class="op">&amp;</span>policy<span class="op">)</span></code></pre>
+<p><code>allow_cellular</code> has no effect in version 1.0.0. To stop on a mobile network, watch <code>NWPathMonitor</code> and pause the jobs yourself. See <a href="recipes.html#save-power-and-data-on-a-phone">the policy table</a>.</p>
+<h2 id="network-rules">Network rules</h2>
+<p>App Transport Security does not apply, because hydra does not use <code>URLSession</code>. It also allows <code>http://</code>, so check the URL yourself if your app must use only HTTPS.</p>
+<p>Hydra has its own copy of the Mozilla certificate list. A certificate from a profile on the device is not trusted.</p>
+</main></div>
+</div>
+<footer>
+<p>Powered by <a href="https://sensifai.com">Sensifai</a></p>
+<ul>
+<li><a href="../manual.html">Manual</a></li>
+<li><a href="https://github.com/Sensifai-BV/hydra/releases">Releases</a></li>
+<li><a href="https://github.com/Sensifai-BV/hydra/issues">Report a bug</a></li>
+<li><a href="https://github.com/Sensifai-BV/hydra/blob/main/LICENSING.md">License</a></li>
+<li><a href="../privacy.html">Privacy</a></li>
+</ul>
+</footer>
+</body>
+</html>

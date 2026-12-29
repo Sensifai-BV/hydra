@@ -24,11 +24,8 @@
 //! generators: the installers also put the CLI on `$PATH` as `hya`, and a
 //! script generated for `hydra` never fires for that name.
 
-use clap::CommandFactory;
 use clap_complete::{generate, Shell};
 use std::path::PathBuf;
-
-use crate::cli::Cli;
 
 /// The command name completions are generated for unless another is asked
 /// for. The other one in practice is `hya`, the short name every installer
@@ -36,9 +33,9 @@ use crate::cli::Cli;
 pub const DEFAULT_BIN: &str = "hydra";
 
 /// Render `shell`'s completion script for the command `bin`, from the live
-/// `Cli` definition.
+/// option table.
 pub fn render(shell: Shell, bin: &str) -> String {
-    let mut cmd = Cli::command();
+    let mut cmd = crate::transfer::command();
     let mut buf = Vec::new();
     generate(shell, &mut cmd, bin, &mut buf);
     String::from_utf8(buf).expect("clap_complete generators always emit UTF-8")

@@ -38,17 +38,13 @@ mod completions;
 mod cookies;
 mod download;
 mod metalink;
-mod plan;
-mod plugin_ui;
-mod plugins;
 mod preview;
 mod progress;
 mod prompt;
 mod queue;
 mod realnet;
-mod stream;
+mod transfer;
 mod tui;
-mod update;
 mod url;
 mod xval;
 
@@ -169,7 +165,7 @@ async fn memprofile() {
 
 /// Print the recognised-format catalogue.
 ///
-/// The point of `--json` is that a GUI should not have to scrape text to build its
+/// The point of `--json` is that a program should not have to scrape text to build its
 /// tooltips or its file-type filter; it reads the same table the classifier uses.
 fn print_formats(as_json: bool, category: Option<&str>, what: Option<&str>) {
     use hya_core::{catalogue, describe, from_extension_pub as by_ext};
@@ -261,15 +257,6 @@ fn print_formats(as_json: bool, category: Option<&str>, what: Option<&str>) {
     }
 }
 
-/// The flag that stops this from being a plain, whole-object download, if
-/// any. `None` means the command line asks for the ordinary thing.
-///
-/// ONE list, two callers, on purpose. The stream path uses it to decide
-/// whether a manifest may be attempted at all, and `--inspect` uses it to
-/// refuse rather than be silently dropped. Kept as two hand-maintained
-/// copies, adding a mode flag to one and forgetting the other is what
-/// silently ignores a flag the user typed — the exact bug the refusal
-/// exists to prevent.
 /// What `--no-save` can and cannot report at the requested concurrency.
 ///
 /// The digest under `--no-save` is computed from the stream, and the stream
@@ -301,6 +288,10 @@ fn no_save_digest_notice(args: &cli::Cli) -> Result<Option<String>, String> {
     )))
 }
 
+/// The flag that stops this from being a plain, whole-object download, if
+/// any. `None` means the command line asks for the ordinary thing.
+///
+/// `--preview` uses it to refuse rather than be silently dropped.
 fn plain_download_conflict(args: &cli::Cli) -> Option<&'static str> {
     if args.spider {
         return Some("--spider");
@@ -352,7 +343,7 @@ fn plain_download_conflict(args: &cli::Cli) -> Option<&'static str> {
 /// against two on a 2-core host, interleaved, 1 GB at four connections: involuntary
 /// context switches 40-57 against 287-352 over HTTP and 260-434 against 896-1149 over
 /// TLS, CPU 1.8-2.1 s against 2.7-3.4 s, wall clock unchanged. A downloader is one
-/// I/O loop — that is how `curl`, `wget` and `aria2c` are built — and a second thread
+/// I/O loop — that is how `wget` and `aria2c` are built — and a second thread
 /// only gives the tasks somewhere to bounce to. `HYDRA_WORKERS=n` overrides it.
 fn main() -> std::process::ExitCode {
     let workers = std::env::var("HYDRA_WORKERS")
@@ -382,13 +373,42 @@ async fn async_main() -> std::process::ExitCode {
             return std::process::ExitCode::from(2);
         }
     };
-    let (canon, notes) = match compat::canonicalize(dialect, &rest) {
-        Ok(v) => v,
-        Err(e) => {
-            eprintln!("hydra: {e}");
-            return std::process::ExitCode::from(2);
+    // One flag for every transfer this process runs. The first Ctrl-C asks the
+    // engine to stop and write its resume record; a second one, or a phase that
+    // cannot be interrupted, gets the plain exit the shell expects.
+    let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let engine_running = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    {
+        let (cancel, engine_running) = (cancel.clone(), engine_running.clone());
+        tokio::spawn(async move {
+            use std::sync::atomic::Ordering::Relaxed;
+            loop {
+                if tokio::signal::ctrl_c().await.is_err() {
+                    return;
+                }
+                if cancel.swap(true, Relaxed) || !engine_running.load(Relaxed) {
+                    std::process::exit(INTERRUPTED);
+                }
+            }
+        });
+    }
+    let (canon, notes) = if dialect == compat::Personality::Wget {
+        match compat::canonicalize(&rest) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("hydra: {e}");
+                return std::process::ExitCode::from(2);
+            }
+        }
+    } else {
+        match transfer::run("hydra", &rest, &cancel, &engine_running).await {
+            transfer::Next::Engine(argv) => (argv, Vec::new()),
+            transfer::Next::Exit(code) => {
+                return exit_after(std::process::ExitCode::from(code as u8), &cancel)
+            }
         }
     };
+    engine_running.store(true, std::sync::atomic::Ordering::Relaxed);
     let mut full = vec![argv0];
     full.extend(canon);
     // `parse_with_queries`, not `try_parse_from`: a bare `-H NAME` asks what the
@@ -405,14 +425,6 @@ async fn async_main() -> std::process::ExitCode {
             };
         }
     };
-    #[cfg(debug_assertions)]
-    if let Some(url) = &args.debug_plugin_catalog {
-        if let Err(error) = hya_plugin::distribution::configure_debug_catalog(url) {
-            eprintln!("hydra: --debug-plugin-catalog: {error}");
-            return std::process::ExitCode::from(2);
-        }
-    }
-    let _no_input = args.no_input.then(plugin_ui::Headless::enter);
     if args.verbose > 0 && dialect != compat::Personality::Native {
         eprintln!("hydra: {} compatibility mode", dialect.name());
     }
@@ -420,24 +432,6 @@ async fn async_main() -> std::process::ExitCode {
         if args.verbose > 0 {
             eprintln!("hydra: {n}");
         }
-    }
-
-    // One flag for every transfer this process runs. The first Ctrl-C asks the
-    // engine to stop and write its resume record; a second one, or a phase that
-    // cannot be interrupted, gets the plain exit the shell expects.
-    let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    {
-        let cancel = cancel.clone();
-        tokio::spawn(async move {
-            loop {
-                if tokio::signal::ctrl_c().await.is_err() {
-                    return;
-                }
-                if cancel.swap(true, std::sync::atomic::Ordering::Relaxed) {
-                    std::process::exit(INTERRUPTED);
-                }
-            }
-        });
     }
 
     if let Some(cmd) = &args.command {
@@ -477,13 +471,10 @@ async fn async_main() -> std::process::ExitCode {
         return report_header_values(&urls, &args).await;
     }
 
-    let limit_rate = match args.rate_limit() {
-        Ok(v) => v,
-        Err(e) => {
-            eprintln!("hydra: {e}");
-            return std::process::ExitCode::from(2);
-        }
-    };
+    if let Err(e) = args.rate_limit() {
+        eprintln!("hydra: {e}");
+        return std::process::ExitCode::from(2);
+    }
     // --range narrows the retrieval to a byte interval; parsed here so a typo
     // is reported before any request, and again by `Job::from_cli` for the engine.
     if let Some(spec) = args.range.as_deref() {
@@ -501,22 +492,12 @@ async fn async_main() -> std::process::ExitCode {
         return std::process::ExitCode::from(2);
     }
 
-    // `--inspect` and `--list-streams` ask a QUESTION about one object. When
-    // the rest of the command line makes that question unanswerable, dropping
-    // the flag and carrying on turns "tell me about this" into "download
-    // this" — writing files the user never asked for. Say what clashed.
-    //
-    // Only flags the user TYPED are checked here. The manifest auto-detect
-    // below falls back to a plain download on purpose: nobody asked it a
-    // question, so it has nothing to refuse.
-    if args.inspect || args.list_streams || args.preview {
-        let flag = if args.inspect {
-            "--inspect"
-        } else if args.preview {
-            "--preview"
-        } else {
-            "--list-streams"
-        };
+    // `--preview` asks a QUESTION about one object. When the rest of the
+    // command line makes that question unanswerable, dropping the flag and
+    // carrying on turns "tell me about this" into "download this" — writing
+    // files the user never asked for. Say what clashed.
+    if args.preview {
+        let flag = "--preview";
         if let Some(other) = plain_download_conflict(&args) {
             eprintln!("hydra: {flag} cannot be combined with {other}");
             return std::process::ExitCode::from(2);
@@ -568,148 +549,6 @@ async fn async_main() -> std::process::ExitCode {
                 std::process::ExitCode::FAILURE
             }
         };
-    }
-
-    if !args.no_plugins && !multi && urls.len() == 1 && plain_download_conflict(&args).is_none() {
-        let template = match download::Job::from_cli(&args, urls.clone(), &cancel) {
-            Ok(job) => job,
-            Err(e) => {
-                eprintln!("hydra: {e}");
-                return std::process::ExitCode::from(2);
-            }
-        };
-        match plugins::resolve_job(&template).await {
-            Ok(Some((id, resolved_plan))) => {
-                if args.inspect || args.list_streams || args.list_tracks || args.json {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&resolved_plan).unwrap_or_default()
-                    );
-                    return std::process::ExitCode::SUCCESS;
-                }
-                let prefs = match plugins::interactive_preferences(&args, &resolved_plan).await {
-                    Ok(prefs) => prefs,
-                    Err(error) => {
-                        eprintln!("hydra plugin {id}: {error}");
-                        return std::process::ExitCode::FAILURE;
-                    }
-                };
-                if !resolved_plan.entries.is_empty() {
-                    return match plan::run_playlist(resolved_plan, template, prefs, &id).await {
-                        Ok(_) => exit_after(std::process::ExitCode::SUCCESS, &cancel),
-                        Err(error) => {
-                            eprintln!("hydra plugin {id}: {error}");
-                            exit_after(std::process::ExitCode::FAILURE, &cancel)
-                        }
-                    };
-                }
-                let code = match plan::run(resolved_plan, template, prefs, &id).await {
-                    Ok(_) => std::process::ExitCode::SUCCESS,
-                    Err(e) => {
-                        eprintln!("hydra plugin {id}: {e}");
-                        std::process::ExitCode::FAILURE
-                    }
-                };
-                return exit_after(code, &cancel);
-            }
-            Ok(None) if args.list_tracks => {
-                eprintln!("hydra: no installed plugin returned tracks");
-                return std::process::ExitCode::FAILURE;
-            }
-            Ok(None) => {}
-            Err(e) => {
-                eprintln!("hydra plugin: {e}");
-                return exit_after(std::process::ExitCode::FAILURE, &cancel);
-            }
-        }
-    }
-
-    // A manifest is not a file, so it cannot go through the range scheduler.
-    // Only URLs that claim to be one are tried, and only in the plain
-    // download mode: --spider, --stdout, --checksum and friends all ask a
-    // question about a single object that a segmented stream cannot answer.
-    let plain = plain_download_conflict(&args).is_none();
-    // Either flag forces the attempt: both owe an answer that a plain
-    // download cannot give.
-    //
-    // `!urls.is_empty()` is not defensiveness: `--metalink FILE` names the
-    // sources without naming a URL, so this is the first code below the
-    // "no URL given" check that can be reached with an empty list — and
-    // `urls[0]` there is a panic, not a diagnostic.
-    if !multi
-        && plain
-        && !urls.is_empty()
-        && (args.list_streams || args.inspect || stream::looks_like_manifest(&urls[0]))
-    {
-        let jar = match stream::open_jar(&args, &urls[0]).await {
-            Ok(jar) => jar,
-            Err(e) => {
-                eprintln!("hydra: {e}");
-                return std::process::ExitCode::FAILURE;
-            }
-        };
-        let sjob = stream::Job {
-            url: urls[0].clone(),
-            output: args.output.clone(),
-            output_dir: args.output_dir.clone(),
-            quality: args.quality,
-            container: args.container.as_str().to_string(),
-            headers: args.headers.clone(),
-            user_agent: args.user_agent.clone(),
-            jar,
-            limit_rate,
-            quiet: args.quiet || args.json,
-            no_progress: args.no_progress,
-            insecure: args.insecure,
-            list: args.list_streams || args.inspect,
-            record_seconds: args.record_seconds,
-            // The same `-n` that governs connections for a file governs
-            // segments in flight for a stream.
-            conns: args.requested_conns().unwrap_or(0),
-            no_clobber: args.no_clobber,
-            force: args.force,
-        };
-
-        // `--adaptive` is about ranged file downloads; saying so beats
-        // silently ignoring a flag the user typed.
-        if args.adaptive && !args.quiet {
-            eprintln!("hydra: --adaptive does not apply to streams; using -x segments in flight");
-        }
-        match stream::run(sjob.clone()).await {
-            // Not a manifest. What that means depends on which flag asked:
-            // `--inspect` still owes an answer about the object, while
-            // `--list-streams` asked a question whose premise just failed.
-            // Neither may quietly start a download nobody requested.
-            stream::Verdict::NotAManifest if args.inspect => {
-                return match stream::inspect_file(&sjob).await {
-                    Ok(()) => std::process::ExitCode::SUCCESS,
-                    Err(e) => {
-                        eprintln!("hydra: {e}");
-                        std::process::ExitCode::FAILURE
-                    }
-                };
-            }
-            stream::Verdict::NotAManifest if args.list_streams => {
-                eprintln!("hydra: {} is not an HLS or DASH manifest", urls[0]);
-                return std::process::ExitCode::FAILURE;
-            }
-            // Not a stream, and nobody asked a question: download it.
-            stream::Verdict::NotAManifest => {}
-            stream::Verdict::Listed => return std::process::ExitCode::SUCCESS,
-            stream::Verdict::Done { path, .. } => {
-                if !args.no_plugins {
-                    if let Err(error) = plugins::finish_job(sjob.url, path).await {
-                        eprintln!("hydra: {error}");
-                        return std::process::ExitCode::FAILURE;
-                    }
-                }
-                return std::process::ExitCode::SUCCESS;
-            }
-            stream::Verdict::Failed(e) => {
-                eprintln!("hydra: {e}");
-                return std::process::ExitCode::FAILURE;
-            }
-        }
     }
 
     match no_save_digest_notice(&args) {
@@ -790,7 +629,6 @@ async fn run_subcommand(
     cancel: &Arc<std::sync::atomic::AtomicBool>,
 ) -> std::process::ExitCode {
     match cmd {
-        cli::Command::Plugin { command } => plugins::run(command).await,
         cli::Command::Parity { what } => std::process::exit(run_parity(what)),
         cli::Command::Checksum {
             urls,
@@ -862,7 +700,6 @@ async fn run_subcommand(
             print_formats(*json, category.as_deref(), what.as_deref());
             std::process::ExitCode::SUCCESS
         }
-        cli::Command::Update { json, beta } => update::run(*json, *beta).await,
         cli::Command::Completions { shell, bin_name } => {
             let bin = bin_name.as_deref().unwrap_or(completions::DEFAULT_BIN);
             print!("{}", completions::render(*shell, bin));
@@ -1108,7 +945,7 @@ async fn run_metalink(
     template: download::Job,
     args: &cli::Cli,
 ) -> std::process::ExitCode {
-    let mut files: Vec<metalink::Resolved> = Vec::new();
+    let mut files: Vec<(metalink::Resolved, &metalink::Origin)> = Vec::new();
     for origin in &origins {
         let doc = match load_metalink(origin, args).await {
             Ok(d) => d,
@@ -1132,18 +969,18 @@ async fn run_metalink(
                 got.iter().map(|f| f.urls.len()).sum::<usize>(),
             );
         }
-        files.extend(got);
+        files.extend(got.into_iter().map(|f| (f, origin)));
     }
 
     let explicit_output = template.output.is_some();
     let mut all_ok = true;
     let mut results = Vec::new();
-    for (i, f) in files.iter().enumerate() {
+    for (i, (f, f_origin)) in files.iter().enumerate() {
         // The document's own notes are carried ON the job and emitted by the
         // engine through `Progress::event`, so they are verbosity-gated, land in
         // `--logfile`, and are silenced by `-q` — none of which an `eprintln!`
         // here would be.
-        let mut job = template.clone().with_metalink(f);
+        let mut job = template.clone().with_metalink(f, f_origin);
         // `-O` names ONE file. With several entries it cannot apply to all of
         // them, and applying it to the first would write six objects over each
         // other in turn — the same rule `run_many` follows.
@@ -1185,7 +1022,11 @@ async fn load_metalink(
             let conn = hya_net::TlsCapableConnector::with_insecure(args.insecure)
                 .map(std::sync::Arc::new)
                 .map_err(|e| format!("tls setup failed: {e}"))?;
-            metalink::load_url(&conn, u, &args.headers, &args.user_agent, args.max_redirs).await
+            let host = url::Url::parse(u).map(|u| u.host).unwrap_or_default();
+            let jar = download::open_jar_for(args, &host, hya_net::cookies::now_secs()).await?;
+            let mut headers = args.headers.clone();
+            headers.extend(args.basic_auth_header());
+            metalink::load_url(&conn, u, &headers, &jar, &args.user_agent, args.max_redirs).await
         }
     }
 }
