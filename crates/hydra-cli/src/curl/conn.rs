@@ -295,10 +295,14 @@ impl Pool {
             }
             Ok(sock)
         };
-        let mut target = Target::direct(&to.host, to.port, "/");
-        target.tls = to.tls();
-        let tls = self.tls(op)?;
-        let stream = match tls.connect_over(&target, dial).await {
+        let dialled = if to.tls() {
+            let mut target = Target::direct(&to.host, to.port, "/");
+            target.tls = true;
+            self.tls(op)?.connect_over(&target, dial).await
+        } else {
+            dial().await.map(hya_net::MaybeTls::Plain)
+        };
+        let stream = match dialled {
             Ok(s) => s,
             Err(e) => return Err(failure.take().unwrap_or_else(|| tls_failure(&e, to))),
         };

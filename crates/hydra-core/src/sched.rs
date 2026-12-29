@@ -426,7 +426,7 @@ impl Conn {
             .recent
             .iter()
             .fold((0.0, 0.0), |a, s| (a.0 + s.0, a.1 + s.1));
-        (t > 0.0).then(|| b / t)
+        (t > 0.0).then_some(b / t)
     }
 
     /// sched16: the range in which the arrivals since the last closed sample
@@ -488,7 +488,7 @@ impl Conn {
             return None;
         }
         let (b, t) = self.recent[(self.recent_at + RECENT_SAMPLES - 1) % RECENT_SAMPLES];
-        (t > 0.0).then(|| b / t)
+        (t > 0.0).then_some(b / t)
     }
 
     /// sched23: the newest closed sample as a range of its own; `None` if it
@@ -569,7 +569,7 @@ impl Conn {
         let newest = (self.recent_at + RECENT_SAMPLES - 1) % RECENT_SAMPLES;
         let rate = |i: usize| {
             let (b, t) = self.recent[i];
-            (t > 0.0).then(|| b / t)
+            (t > 0.0).then_some(b / t)
         };
         let last = rate(newest)?;
         let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);

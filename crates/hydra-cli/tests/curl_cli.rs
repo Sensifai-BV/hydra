@@ -288,7 +288,8 @@ impl Origin {
         Origin {
             base,
             seen,
-            dir: tempfile::tempdir().unwrap(),
+            // A random name ending in "U" would be read as the "U/" of `command`.
+            dir: tempfile::Builder::new().suffix("-t").tempdir().unwrap(),
         }
     }
 
@@ -611,7 +612,11 @@ fn next_config_files_and_parallel_runs_combine_transfers() {
 #[test]
 fn a_large_file_arrives_over_several_connections_and_is_the_same_file() {
     let o = Origin::new();
-    o.text("-s -o big U/big");
+    let run = o
+        .command("-s -o big U/big")
+        .env("SSL_CERT_FILE", "/no/such/file")
+        .status();
+    assert!(run.unwrap().success());
     assert!(o.file("big") == big());
     assert!(
         o.seen.ranged.load(Ordering::SeqCst) > 0,

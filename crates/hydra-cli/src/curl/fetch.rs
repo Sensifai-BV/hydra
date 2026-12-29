@@ -1088,7 +1088,7 @@ impl<'a> Transfer<'a> {
             };
         }
 
-        if let Some(length) = self.can_accelerate(&head, ask) {
+        if let Some(length) = self.can_accelerate(&head, loc, ask) {
             let extra = self.engine_headers(loc, ask, trusted, referer)?;
             let path = self.sink.path.clone().unwrap_or_default();
             self.sink.prepare(op)?;
@@ -1172,7 +1172,7 @@ impl<'a> Transfer<'a> {
 
     /// The object's size, when fetching it over several connections gives the
     /// same file the single stream would.
-    fn can_accelerate(&self, head: &Head, ask: &Ask) -> Option<u64> {
+    fn can_accelerate(&self, head: &Head, loc: &Loc, ask: &Ask) -> Option<u64> {
         const CHANGES_THE_REQUEST: &[&str] = &[
             "resolve",
             "connect-to",
@@ -1220,9 +1220,10 @@ impl<'a> Transfer<'a> {
             && self.s.custom.gone.is_empty()
             && !self.s.custom.mentions("host")
             && !op.given().any(|o| CHANGES_THE_REQUEST.contains(&o));
-        let trusts_env = ["CURL_CA_BUNDLE", "SSL_CERT_FILE"]
-            .iter()
-            .all(|v| std::env::var_os(v).is_none_or(|v| v.is_empty()));
+        let own_roots = loc.scheme == "https"
+            && ["CURL_CA_BUNDLE", "SSL_CERT_FILE"]
+                .iter()
+                .any(|v| std::env::var_os(v).is_some_and(|v| !v.is_empty()));
         let replaceable =
             self.sink
                 .path
@@ -1232,7 +1233,7 @@ impl<'a> Transfer<'a> {
                     Err(_) => true,
                 });
         head.length()
-            .filter(|&n| plain && trusts_env && replaceable && n >= ACCELERATE_FROM)
+            .filter(|&n| plain && !own_roots && replaceable && n >= ACCELERATE_FROM)
     }
 
     fn engine_headers(
