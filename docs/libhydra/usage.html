@@ -1,0 +1,826 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Using the engine: libhydra | Hydra</title>
+<meta name="description" content="A complete libhydra client, and how jobs, events, errors, memory and threads work.">
+<link rel="canonical" href="https://hydra.sensifai.com/libhydra/usage.html">
+<meta property="og:title" content="Using the engine: libhydra">
+<meta property="og:description" content="A complete libhydra client, and how jobs, events, errors, memory and threads work.">
+<meta property="og:url" content="https://hydra.sensifai.com/libhydra/usage.html">
+<meta property="og:image" content="https://hydra.sensifai.com/logo.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Hydra">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101211">
+<link rel="icon" type="image/png" href="../logo-64.png">
+<script>try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header>
+<a class="brand" href=".././"><img src="../logo-64.png" alt="" width="28" height="28">Hydra</a>
+<nav aria-label="Main"><a href="../install.html">Install</a><a href="../features.html">Features</a><a href="../cli.html">CLI</a><a href="../libhydra/" aria-current="page">libhydra</a><a class="github" href="https://github.com/Sensifai-BV/hydra">GitHub<span class="stars" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .9l2.2 4.5 4.9.7-3.5 3.5.8 4.9L8 12.2l-4.4 2.3.8-4.9L.9 6.1l4.9-.7z"/></svg><b></b></span></a><button class="theme" type="button" aria-label="Dark theme"><svg viewBox="0 0 24 24" aria-hidden="true"><mask id="crescent"><rect width="24" height="24" fill="#fff" stroke="none"/><circle class="shade" cx="17" cy="7" r="7" fill="#000"/></mask><circle class="disc" cx="12" cy="12" r="5" mask="url(#crescent)"/><path class="rays" d="M12 1.5v2M12 20.5v2M1.5 12h2M20.5 12h2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M4.6 19.4L6 18M18 6l1.4-1.4"/></svg></button></nav>
+</header>
+<div id="content">
+<div class="doc"><nav class="side" aria-label="Contents"><p>Guides</p><ul><li><a href="index.html">Getting started</a></li><li><a href="usage.html" aria-current="page">Using the engine</a></li><li><a href="recipes.html">Recipes</a></li><li><a href="reference.html">Reference</a></li><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="bindings.html">Language bindings</a></li><li><a href="abi.html">ABI specification</a></li><li><a href="linux.html">Linux</a></li><li><a href="macos.html">macOS</a></li><li><a href="windows.html">Windows</a></li><li><a href="android.html">Android</a></li><li><a href="ios.html">iOS</a></li><li><a href="other-platforms.html">Other platforms</a></li></ul><p>On this page</p><ul><li><a href="#a-complete-client">A complete client</a></li>
+<li><a href="#job-life-cycle">Job life cycle</a></li>
+<li><a href="#events">Events</a></li>
+<li><a href="#errors">Errors</a></li>
+<li><a href="#progress-numbers">Progress numbers</a></li>
+<li><a href="#memory-and-strings">Memory and strings</a></li>
+<li><a href="#threads-and-callbacks">Threads and callbacks</a></li>
+<li><a href="#saving-and-restoring">Saving and restoring</a></li>
+<li><a href="#shutting-down">Shutting down</a></li></ul></nav><main><h1 id="using-the-engine">Using the engine</h1>
+<p>This page explains how the parts of libhydra work together. It starts with a complete client, then covers each part. For one function or field, use the <a href="reference.html">reference</a>.</p>
+<p>There are three things to know:</p>
+<ul>
+<li>An <strong>engine</strong> owns the threads, the connections and the limits. Make one and keep it for the life of the program.</li>
+<li>A <strong>job</strong> is one file to download. It is a number (<code>hydra_job_id_t</code>), not a pointer, so you can store it.</li>
+<li>An <strong>event</strong> tells you what happened to a job. You read events from a queue.</li>
+</ul>
+<p>File data never passes through your program. The engine writes it to <code>output_path</code> itself.</p>
+<h2 id="a-complete-client">A complete client</h2>
+<p>This client shows progress on one thread and takes commands on another: <code>p</code> pauses, <code>r</code> resumes, <code>c</code> cancels and <code>q</code> quits. Ctrl-C also quits. If you quit and run the same command again, the download continues.</p>
+<p>It uses POSIX threads. On Windows, change <code>pthread_create</code> and <code>poll</code> to the Windows calls. The hydra calls are the same.</p>
+<pre class="sourceCode c"><code class="sourceCode c"><span class="pp">#include </span><span class="im">&lt;poll.h&gt;</span>
+<span class="pp">#include </span><span class="im">&lt;pthread.h&gt;</span>
+<span class="pp">#include </span><span class="im">&lt;signal.h&gt;</span>
+<span class="pp">#include </span><span class="im">&lt;stdatomic.h&gt;</span>
+<span class="pp">#include </span><span class="im">&lt;stdio.h&gt;</span>
+<span class="pp">#include </span><span class="im">&lt;string.h&gt;</span>
+<span class="pp">#include </span><span class="im">&lt;unistd.h&gt;</span>
+<span class="pp">#include </span><span class="im">&quot;hydra.h&quot;</span>
+
+<span class="kw">typedef</span> <span class="kw">struct</span> <span class="op">{</span>
+    hydra_engine_t <span class="op">*</span>engine<span class="op">;</span>
+    hydra_job_id_t job<span class="op">;</span>
+    atomic_int done<span class="op">;</span>       <span class="co">/* set when the job can do no more */</span>
+    <span class="dt">int</span> result<span class="op">;</span>            <span class="co">/* exit code, read after the thread ends */</span>
+<span class="op">}</span> client_t<span class="op">;</span>
+
+<span class="dt">static</span> <span class="dt">volatile</span> <span class="dt">sig_atomic_t</span> interrupted<span class="op">;</span>
+
+<span class="dt">static</span> <span class="dt">void</span> on_sigint<span class="op">(</span><span class="dt">int</span> sig<span class="op">)</span>
+<span class="op">{</span>
+    <span class="op">(</span><span class="dt">void</span><span class="op">)</span>sig<span class="op">;</span>
+    interrupted <span class="op">=</span> <span class="dv">1</span><span class="op">;</span>
+<span class="op">}</span>
+
+<span class="dt">static</span> <span class="dt">void</span> print_error<span class="op">(</span><span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>what<span class="op">)</span>
+<span class="op">{</span>
+    hydra_error_t e<span class="op">;</span>
+    hydra_last_error<span class="op">(&amp;</span>e<span class="op">);</span>
+    fprintf<span class="op">(</span>stderr<span class="op">,</span> <span class="st">&quot;</span><span class="sc">%s</span><span class="st">: </span><span class="sc">%s</span><span class="st">: </span><span class="sc">%s\n</span><span class="st">&quot;</span><span class="op">,</span> what<span class="op">,</span> hydra_error_name<span class="op">(</span>e<span class="op">.</span>code<span class="op">),</span>
+            e<span class="op">.</span>message<span class="op">.</span>data <span class="op">?</span> e<span class="op">.</span>message<span class="op">.</span>data <span class="op">:</span> <span class="st">&quot;no detail&quot;</span><span class="op">);</span>
+    hydra_error_free<span class="op">(&amp;</span>e<span class="op">);</span>
+<span class="op">}</span>
+
+<span class="co">/* The one place that reads events. It ends when the engine shuts down. */</span>
+<span class="dt">static</span> <span class="dt">void</span> <span class="op">*</span>read_events<span class="op">(</span><span class="dt">void</span> <span class="op">*</span>arg<span class="op">)</span>
+<span class="op">{</span>
+    client_t <span class="op">*</span>c <span class="op">=</span> arg<span class="op">;</span>
+    <span class="dt">uint64_t</span> saved_at <span class="op">=</span> <span class="dv">0</span><span class="op">;</span>
+    hydra_event_t ev<span class="op">;</span>
+
+    <span class="cf">for</span> <span class="op">(;;)</span> <span class="op">{</span>
+        hydra_error_code_t rc <span class="op">=</span> hydra_event_wait<span class="op">(</span>c<span class="op">-&gt;</span>engine<span class="op">,</span> HYDRA_WAIT_FOREVER<span class="op">,</span> <span class="op">&amp;</span>ev<span class="op">);</span>
+        <span class="cf">if</span> <span class="op">(</span>rc <span class="op">==</span> HYDRA_ERR_AGAIN<span class="op">)</span> <span class="op">{</span>
+            <span class="cf">continue</span><span class="op">;</span>
+        <span class="op">}</span>
+        <span class="cf">if</span> <span class="op">(</span>rc <span class="op">!=</span> HYDRA_OK<span class="op">)</span> <span class="op">{</span>
+            <span class="cf">return</span> NULL<span class="op">;</span>                       <span class="co">/* HYDRA_ERR_SHUTDOWN */</span>
+        <span class="op">}</span>
+        <span class="cf">if</span> <span class="op">(</span>ev<span class="op">.</span>job_id <span class="op">!=</span> c<span class="op">-&gt;</span>job<span class="op">)</span> <span class="op">{</span>
+            <span class="cf">continue</span><span class="op">;</span>
+        <span class="op">}</span>
+        <span class="cf">switch</span> <span class="op">(</span>ev<span class="op">.</span>kind<span class="op">)</span> <span class="op">{</span>
+        <span class="cf">case</span> HYDRA_EVENT_PROGRESS<span class="op">:</span>
+            printf<span class="op">(</span><span class="st">&quot;</span><span class="sc">%llu</span><span class="st"> / </span><span class="sc">%llu</span><span class="st"> bytes, </span><span class="sc">%llu</span><span class="st"> bytes/s</span><span class="sc">\n</span><span class="st">&quot;</span><span class="op">,</span>
+                   <span class="op">(</span><span class="dt">unsigned</span> <span class="dt">long</span> <span class="dt">long</span><span class="op">)</span>ev<span class="op">.</span>progress<span class="op">.</span>bytes_downloaded<span class="op">,</span>
+                   <span class="op">(</span><span class="dt">unsigned</span> <span class="dt">long</span> <span class="dt">long</span><span class="op">)</span>ev<span class="op">.</span>progress<span class="op">.</span>total_bytes<span class="op">,</span>
+                   <span class="op">(</span><span class="dt">unsigned</span> <span class="dt">long</span> <span class="dt">long</span><span class="op">)</span>ev<span class="op">.</span>progress<span class="op">.</span>bytes_per_second<span class="op">);</span>
+            <span class="co">/* Save every 5 seconds, so a crash loses little. */</span>
+            <span class="cf">if</span> <span class="op">(</span>ev<span class="op">.</span>timestamp_ms <span class="op">-</span> saved_at <span class="op">&gt;</span> <span class="dv">5000</span><span class="op">)</span> <span class="op">{</span>
+                saved_at <span class="op">=</span> ev<span class="op">.</span>timestamp_ms<span class="op">;</span>
+                hydra_engine_snapshot<span class="op">(</span>c<span class="op">-&gt;</span>engine<span class="op">);</span>
+            <span class="op">}</span>
+            <span class="cf">break</span><span class="op">;</span>
+        <span class="cf">case</span> HYDRA_EVENT_RETRYING<span class="op">:</span>
+            printf<span class="op">(</span><span class="st">&quot;retrying after </span><span class="sc">%s\n</span><span class="st">&quot;</span><span class="op">,</span> hydra_error_name<span class="op">(</span>ev<span class="op">.</span>error<span class="op">));</span>
+            <span class="cf">break</span><span class="op">;</span>
+        <span class="cf">case</span> HYDRA_EVENT_PAUSED<span class="op">:</span>
+            printf<span class="op">(</span><span class="st">&quot;paused</span><span class="sc">\n</span><span class="st">&quot;</span><span class="op">);</span>
+            <span class="cf">break</span><span class="op">;</span>
+        <span class="cf">case</span> HYDRA_EVENT_COMPLETED<span class="op">:</span>
+            printf<span class="op">(</span><span class="st">&quot;completed</span><span class="sc">\n</span><span class="st">&quot;</span><span class="op">);</span>
+            c<span class="op">-&gt;</span>result <span class="op">=</span> <span class="dv">0</span><span class="op">;</span>
+            c<span class="op">-&gt;</span>done <span class="op">=</span> <span class="dv">1</span><span class="op">;</span>
+            <span class="cf">break</span><span class="op">;</span>
+        <span class="cf">case</span> HYDRA_EVENT_FAILED<span class="op">:</span> <span class="op">{</span>
+            <span class="co">/* The event has the code. The snapshot has the message. */</span>
+            hydra_job_snapshot_t s<span class="op">;</span>
+            <span class="cf">if</span> <span class="op">(</span>hydra_job_get_snapshot<span class="op">(</span>c<span class="op">-&gt;</span>engine<span class="op">,</span> c<span class="op">-&gt;</span>job<span class="op">,</span> <span class="op">&amp;</span>s<span class="op">)</span> <span class="op">==</span> HYDRA_OK<span class="op">)</span> <span class="op">{</span>
+                printf<span class="op">(</span><span class="st">&quot;failed: </span><span class="sc">%s</span><span class="st">: </span><span class="sc">%s\n</span><span class="st">&quot;</span><span class="op">,</span> hydra_error_name<span class="op">(</span>s<span class="op">.</span>error_code<span class="op">),</span>
+                       s<span class="op">.</span>error_message<span class="op">.</span>data<span class="op">);</span>
+                hydra_job_snapshot_free<span class="op">(&amp;</span>s<span class="op">);</span>
+            <span class="op">}</span>
+            c<span class="op">-&gt;</span>done <span class="op">=</span> <span class="dv">1</span><span class="op">;</span>
+            <span class="cf">break</span><span class="op">;</span>
+        <span class="op">}</span>
+        <span class="cf">case</span> HYDRA_EVENT_CANCELLED<span class="op">:</span>
+            printf<span class="op">(</span><span class="st">&quot;cancelled</span><span class="sc">\n</span><span class="st">&quot;</span><span class="op">);</span>
+            c<span class="op">-&gt;</span>done <span class="op">=</span> <span class="dv">1</span><span class="op">;</span>
+            <span class="cf">break</span><span class="op">;</span>
+        <span class="cf">default</span><span class="op">:</span>
+            <span class="cf">break</span><span class="op">;</span>                             <span class="co">/* other kinds need no action */</span>
+        <span class="op">}</span>
+    <span class="op">}</span>
+<span class="op">}</span>
+
+<span class="co">/* Find an unfinished job for this file from an earlier run, or return 0. */</span>
+<span class="dt">static</span> hydra_job_id_t find_job<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span> <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>path<span class="op">)</span>
+<span class="op">{</span>
+    hydra_job_id_t found <span class="op">=</span> <span class="dv">0</span><span class="op">;</span>
+    hydra_job_id_array_t ids<span class="op">;</span>
+    <span class="cf">if</span> <span class="op">(</span>hydra_engine_list_jobs<span class="op">(</span>engine<span class="op">,</span> <span class="op">&amp;</span>ids<span class="op">)</span> <span class="op">!=</span> HYDRA_OK<span class="op">)</span> <span class="op">{</span>
+        <span class="cf">return</span> <span class="dv">0</span><span class="op">;</span>
+    <span class="op">}</span>
+    <span class="cf">for</span> <span class="op">(</span><span class="dt">size_t</span> i <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> i <span class="op">&lt;</span> ids<span class="op">.</span>len <span class="op">&amp;&amp;</span> <span class="op">!</span>found<span class="op">;</span> i<span class="op">++)</span> <span class="op">{</span>
+        hydra_job_snapshot_t s<span class="op">;</span>
+        <span class="cf">if</span> <span class="op">(</span>hydra_job_get_snapshot<span class="op">(</span>engine<span class="op">,</span> ids<span class="op">.</span>items<span class="op">[</span>i<span class="op">],</span> <span class="op">&amp;</span>s<span class="op">)</span> <span class="op">!=</span> HYDRA_OK<span class="op">)</span> <span class="op">{</span>
+            <span class="cf">continue</span><span class="op">;</span>
+        <span class="op">}</span>
+        <span class="cf">if</span> <span class="op">(</span>s<span class="op">.</span>state <span class="op">!=</span> HYDRA_JOB_COMPLETED <span class="op">&amp;&amp;</span> strcmp<span class="op">(</span>s<span class="op">.</span>output_path<span class="op">.</span>data<span class="op">,</span> path<span class="op">)</span> <span class="op">==</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span>
+            found <span class="op">=</span> s<span class="op">.</span>id<span class="op">;</span>
+        <span class="op">}</span>
+        hydra_job_snapshot_free<span class="op">(&amp;</span>s<span class="op">);</span>
+    <span class="op">}</span>
+    hydra_job_id_array_free<span class="op">(&amp;</span>ids<span class="op">);</span>
+    <span class="cf">return</span> found<span class="op">;</span>
+<span class="op">}</span>
+
+<span class="dt">int</span> main<span class="op">(</span><span class="dt">int</span> argc<span class="op">,</span> <span class="dt">char</span> <span class="op">**</span>argv<span class="op">)</span>
+<span class="op">{</span>
+    <span class="cf">if</span> <span class="op">(</span>argc <span class="op">!=</span> <span class="dv">3</span><span class="op">)</span> <span class="op">{</span>
+        fprintf<span class="op">(</span>stderr<span class="op">,</span> <span class="st">&quot;usage: </span><span class="sc">%s</span><span class="st"> &lt;url&gt; &lt;file&gt;</span><span class="sc">\n</span><span class="st">&quot;</span><span class="op">,</span> argv<span class="op">[</span><span class="dv">0</span><span class="op">]);</span>
+        <span class="cf">return</span> <span class="dv">2</span><span class="op">;</span>
+    <span class="op">}</span>
+    <span class="cf">if</span> <span class="op">(</span>hydra_ffi_abi_version<span class="op">()</span> <span class="op">!=</span> HYDRA_FFI_ABI_VERSION<span class="op">)</span> <span class="op">{</span>
+        fprintf<span class="op">(</span>stderr<span class="op">,</span> <span class="st">&quot;hydra.h and libhydra do not match</span><span class="sc">\n</span><span class="st">&quot;</span><span class="op">);</span>
+        <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span>
+    <span class="op">}</span>
+
+    client_t c <span class="op">=</span> <span class="op">{</span> <span class="op">.</span>result <span class="op">=</span> <span class="dv">1</span> <span class="op">};</span>
+    hydra_engine_config_t config<span class="op">;</span>
+    HYDRA_ENGINE_CONFIG_INIT<span class="op">(&amp;</span>config<span class="op">);</span>
+    config<span class="op">.</span>state_path <span class="op">=</span> <span class="st">&quot;client-state.json&quot;</span><span class="op">;</span>
+    c<span class="op">.</span>engine <span class="op">=</span> hydra_engine_create<span class="op">(&amp;</span>config<span class="op">);</span>
+    <span class="cf">if</span> <span class="op">(!</span>c<span class="op">.</span>engine<span class="op">)</span> <span class="op">{</span>
+        print_error<span class="op">(</span><span class="st">&quot;engine&quot;</span><span class="op">);</span>
+        <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span>
+    <span class="op">}</span>
+
+    <span class="co">/* NOT_FOUND only means there is no state file yet. */</span>
+    hydra_error_code_t rc <span class="op">=</span> hydra_engine_restore<span class="op">(</span>c<span class="op">.</span>engine<span class="op">,</span> NULL<span class="op">);</span>
+    <span class="cf">if</span> <span class="op">(</span>rc <span class="op">!=</span> HYDRA_OK <span class="op">&amp;&amp;</span> rc <span class="op">!=</span> HYDRA_ERR_NOT_FOUND<span class="op">)</span> <span class="op">{</span>
+        print_error<span class="op">(</span><span class="st">&quot;restore&quot;</span><span class="op">);</span>
+    <span class="op">}</span>
+
+    c<span class="op">.</span>job <span class="op">=</span> find_job<span class="op">(</span>c<span class="op">.</span>engine<span class="op">,</span> argv<span class="op">[</span><span class="dv">2</span><span class="op">]);</span>
+    <span class="cf">if</span> <span class="op">(!</span>c<span class="op">.</span>job<span class="op">)</span> <span class="op">{</span>
+        <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>urls<span class="op">[]</span> <span class="op">=</span> <span class="op">{</span> argv<span class="op">[</span><span class="dv">1</span><span class="op">]</span> <span class="op">};</span>
+        hydra_job_config_t job<span class="op">;</span>
+        HYDRA_JOB_CONFIG_INIT<span class="op">(&amp;</span>job<span class="op">);</span>
+        job<span class="op">.</span>urls <span class="op">=</span> urls<span class="op">;</span>
+        job<span class="op">.</span>url_count <span class="op">=</span> <span class="dv">1</span><span class="op">;</span>
+        job<span class="op">.</span>output_path <span class="op">=</span> argv<span class="op">[</span><span class="dv">2</span><span class="op">];</span>
+        <span class="cf">if</span> <span class="op">(</span>hydra_job_create<span class="op">(</span>c<span class="op">.</span>engine<span class="op">,</span> <span class="op">&amp;</span>job<span class="op">,</span> <span class="op">&amp;</span>c<span class="op">.</span>job<span class="op">)</span> <span class="op">!=</span> HYDRA_OK<span class="op">)</span> <span class="op">{</span>
+            print_error<span class="op">(</span><span class="st">&quot;job&quot;</span><span class="op">);</span>
+            hydra_engine_destroy<span class="op">(</span>c<span class="op">.</span>engine<span class="op">);</span>
+            <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span>
+        <span class="op">}</span>
+    <span class="op">}</span>
+
+    signal<span class="op">(</span>SIGINT<span class="op">,</span> on_sigint<span class="op">);</span>
+    pthread_t reader<span class="op">;</span>
+    <span class="cf">if</span> <span class="op">(</span>pthread_create<span class="op">(&amp;</span>reader<span class="op">,</span> NULL<span class="op">,</span> read_events<span class="op">,</span> <span class="op">&amp;</span>c<span class="op">)</span> <span class="op">!=</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span>
+        hydra_engine_destroy<span class="op">(</span>c<span class="op">.</span>engine<span class="op">);</span>
+        <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span>
+    <span class="op">}</span>
+
+    <span class="co">/* start also continues a paused, failed or cancelled job. */</span>
+    <span class="cf">if</span> <span class="op">(</span>hydra_job_start<span class="op">(</span>c<span class="op">.</span>engine<span class="op">,</span> c<span class="op">.</span>job<span class="op">)</span> <span class="op">!=</span> HYDRA_OK<span class="op">)</span> <span class="op">{</span>
+        print_error<span class="op">(</span><span class="st">&quot;start&quot;</span><span class="op">);</span>
+        c<span class="op">.</span>done <span class="op">=</span> <span class="dv">1</span><span class="op">;</span>
+    <span class="op">}</span>
+
+    <span class="cf">while</span> <span class="op">(!</span>c<span class="op">.</span>done <span class="op">&amp;&amp;</span> <span class="op">!</span>interrupted<span class="op">)</span> <span class="op">{</span>
+        <span class="kw">struct</span> pollfd in <span class="op">=</span> <span class="op">{</span> <span class="op">.</span>fd <span class="op">=</span> STDIN_FILENO<span class="op">,</span> <span class="op">.</span>events <span class="op">=</span> POLLIN <span class="op">};</span>
+        <span class="dt">char</span> key<span class="op">;</span>
+        <span class="cf">if</span> <span class="op">(</span>poll<span class="op">(&amp;</span>in<span class="op">,</span> <span class="dv">1</span><span class="op">,</span> <span class="dv">200</span><span class="op">)</span> <span class="op">&lt;=</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span>
+            <span class="cf">continue</span><span class="op">;</span>
+        <span class="op">}</span>
+        <span class="cf">if</span> <span class="op">(</span>read<span class="op">(</span>STDIN_FILENO<span class="op">,</span> <span class="op">&amp;</span>key<span class="op">,</span> <span class="dv">1</span><span class="op">)</span> <span class="op">!=</span> <span class="dv">1</span> <span class="op">||</span> key <span class="op">==</span> <span class="ch">&#39;q&#39;</span><span class="op">)</span> <span class="op">{</span>
+            <span class="cf">break</span><span class="op">;</span>
+        <span class="op">}</span>
+        rc <span class="op">=</span> HYDRA_OK<span class="op">;</span>
+        <span class="cf">if</span> <span class="op">(</span>key <span class="op">==</span> <span class="ch">&#39;p&#39;</span><span class="op">)</span> <span class="op">{</span>
+            rc <span class="op">=</span> hydra_job_pause<span class="op">(</span>c<span class="op">.</span>engine<span class="op">,</span> c<span class="op">.</span>job<span class="op">);</span>
+        <span class="op">}</span> <span class="cf">else</span> <span class="cf">if</span> <span class="op">(</span>key <span class="op">==</span> <span class="ch">&#39;r&#39;</span><span class="op">)</span> <span class="op">{</span>
+            rc <span class="op">=</span> hydra_job_resume<span class="op">(</span>c<span class="op">.</span>engine<span class="op">,</span> c<span class="op">.</span>job<span class="op">);</span>
+        <span class="op">}</span> <span class="cf">else</span> <span class="cf">if</span> <span class="op">(</span>key <span class="op">==</span> <span class="ch">&#39;c&#39;</span><span class="op">)</span> <span class="op">{</span>
+            rc <span class="op">=</span> hydra_job_cancel<span class="op">(</span>c<span class="op">.</span>engine<span class="op">,</span> c<span class="op">.</span>job<span class="op">,</span> HYDRA_CANCEL_REMOVE_PARTIAL<span class="op">);</span>
+        <span class="op">}</span>
+        <span class="cf">if</span> <span class="op">(</span>rc <span class="op">!=</span> HYDRA_OK<span class="op">)</span> <span class="op">{</span>
+            print_error<span class="op">(</span><span class="st">&quot;command&quot;</span><span class="op">);</span>            <span class="co">/* for example, pause twice */</span>
+        <span class="op">}</span>
+    <span class="op">}</span>
+
+    <span class="co">/* Pause what runs, save the state, and end the reader thread. */</span>
+    <span class="cf">if</span> <span class="op">(</span>hydra_engine_shutdown<span class="op">(</span>c<span class="op">.</span>engine<span class="op">,</span> <span class="dv">5000</span><span class="op">)</span> <span class="op">!=</span> HYDRA_OK<span class="op">)</span> <span class="op">{</span>
+        print_error<span class="op">(</span><span class="st">&quot;shutdown&quot;</span><span class="op">);</span>
+    <span class="op">}</span>
+    pthread_join<span class="op">(</span>reader<span class="op">,</span> NULL<span class="op">);</span>
+    hydra_engine_destroy<span class="op">(</span>c<span class="op">.</span>engine<span class="op">);</span>
+    <span class="cf">return</span> c<span class="op">.</span>result<span class="op">;</span>
+<span class="op">}</span></code></pre>
+<p>Build it like <a href="index.html#build-and-run-it">the first program</a>. On Linux, add <code>-pthread</code>.</p>
+<h2 id="job-life-cycle">Job life cycle</h2>
+<p>A job is always in one state. Read it with <code>hydra_job_get_state</code>, or from the <code>state</code> field of an event or a snapshot.</p>
+<pre class="text"><code>                  start            slot free          size known
+      CREATED ----------&gt; QUEUED ----------&gt; RESOLVING ----------&gt; DOWNLOADING
+                            ^                                          |
+                resume or   |                                          | checksum set
+                   start    |                                          v
+                            +------ PAUSED                         VERIFYING
+                            +------ FAILED                             |
+                            +------ CANCELLED                          v
+                                                                   COMPLETED</code></pre>
+<table>
+<thead>
+<tr>
+<th>State</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HYDRA_JOB_CREATED</code></td>
+<td>Made, not started.</td>
+</tr>
+<tr>
+<td><code>HYDRA_JOB_QUEUED</code></td>
+<td>Started, and waiting for one of the <code>max_jobs</code> slots.</td>
+</tr>
+<tr>
+<td><code>HYDRA_JOB_RESOLVING</code></td>
+<td>Asking each source for the size and for range support.</td>
+</tr>
+<tr>
+<td><code>HYDRA_JOB_DOWNLOADING</code></td>
+<td>Moving bytes. A retry in the middle of a transfer stays in this state.</td>
+</tr>
+<tr>
+<td><code>HYDRA_JOB_VERIFYING</code></td>
+<td>Hashing the file. Only with a checksum.</td>
+</tr>
+<tr>
+<td><code>HYDRA_JOB_PAUSED</code></td>
+<td>Stopped. The file and the record of finished ranges are kept.</td>
+</tr>
+<tr>
+<td><code>HYDRA_JOB_COMPLETED</code></td>
+<td>Done. The only state a job cannot leave.</td>
+</tr>
+<tr>
+<td><code>HYDRA_JOB_FAILED</code></td>
+<td>Stopped by an error. You can start it again.</td>
+</tr>
+<tr>
+<td><code>HYDRA_JOB_CANCELLED</code></td>
+<td>Stopped by you. You can start it again.</td>
+</tr>
+</tbody>
+</table>
+<p>The four active states are QUEUED, RESOLVING, DOWNLOADING and VERIFYING. A job in the wrong state for a call gives <code>HYDRA_ERR_INVALID_STATE</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Call</th>
+<th>Allowed in</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>hydra_job_start</code></td>
+<td>CREATED, PAUSED, FAILED, CANCELLED</td>
+</tr>
+<tr>
+<td><code>hydra_job_resume</code></td>
+<td>PAUSED</td>
+</tr>
+<tr>
+<td><code>hydra_job_pause</code></td>
+<td>the four active states</td>
+</tr>
+<tr>
+<td><code>hydra_job_cancel</code></td>
+<td>CREATED, PAUSED and the four active states</td>
+</tr>
+<tr>
+<td><code>hydra_job_remove</code></td>
+<td>every state except the four active ones</td>
+</tr>
+<tr>
+<td><code>hydra_job_set_output_path</code></td>
+<td>every state except the four active ones</td>
+</tr>
+<tr>
+<td><code>hydra_job_set_credentials</code>, <code>hydra_job_set_max_bytes_per_second</code></td>
+<td>every state</td>
+</tr>
+</tbody>
+</table>
+<p><code>hydra_job_start</code>, <code>hydra_job_pause</code> and a <code>hydra_job_cancel</code> of an active job return at once. They only make the request. The event tells you when it happened.</p>
+<p><strong>What start continues from.</strong> The engine keeps a record of the byte ranges it has written. Start and resume fetch only what is missing. The job begins again from zero when any of these is true:</p>
+<ul>
+<li>the job has <code>resume = 0</code>;</li>
+<li>it was cancelled with <code>HYDRA_CANCEL_REMOVE_PARTIAL</code>;</li>
+<li>the server has no range support, or does not say the size;</li>
+<li>the size or the strong <code>ETag</code> on the server changed;</li>
+<li>the local file is missing, or shorter than the record says.</li>
+</ul>
+<p>A new job never continues an old file. If a file already exists at <code>output_path</code>, a new job writes over it without asking.</p>
+<h2 id="events">Events</h2>
+<p>Read events with <code>hydra_event_wait</code>, which blocks, or <code>hydra_event_next</code>, which does not. The event is copied into your struct, so there is nothing to free.</p>
+<table>
+<thead>
+<tr>
+<th>Event</th>
+<th>When</th>
+<th>What to read</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HYDRA_EVENT_JOB_CREATED</code></td>
+<td><code>hydra_job_create</code> made the job.</td>
+<td><code>job_id</code></td>
+</tr>
+<tr>
+<td><code>HYDRA_EVENT_JOB_QUEUED</code></td>
+<td>The job was started and waits for a slot.</td>
+<td></td>
+</tr>
+<tr>
+<td><code>HYDRA_EVENT_JOB_STARTED</code></td>
+<td>The job got its slot.</td>
+<td></td>
+</tr>
+<tr>
+<td><code>HYDRA_EVENT_RESOLVED</code></td>
+<td>The size and range support are known. Comes again on each retry that gets this far.</td>
+<td><code>progress.total_bytes</code>, and the snapshot for <code>file_name</code> and <code>url</code></td>
+</tr>
+<tr>
+<td><code>HYDRA_EVENT_PROGRESS</code></td>
+<td>At most every <code>progress_interval_ms</code>.</td>
+<td><code>progress</code></td>
+</tr>
+<tr>
+<td><code>HYDRA_EVENT_RETRYING</code></td>
+<td>A try failed and another will follow.</td>
+<td><code>error</code>, <code>http_status</code>, <code>os_error</code></td>
+</tr>
+<tr>
+<td><code>HYDRA_EVENT_VERIFYING</code></td>
+<td>All bytes are here and hashing starts.</td>
+<td></td>
+</tr>
+<tr>
+<td><code>HYDRA_EVENT_PAUSED</code></td>
+<td>The job stopped after a pause or a shutdown.</td>
+<td><code>progress</code></td>
+</tr>
+<tr>
+<td><code>HYDRA_EVENT_RESUMED</code></td>
+<td><code>hydra_job_resume</code> was accepted. Not sent for <code>hydra_job_start</code>.</td>
+<td></td>
+</tr>
+<tr>
+<td><code>HYDRA_EVENT_COMPLETED</code></td>
+<td>The file is complete, and verified if you gave a checksum.</td>
+<td><code>progress</code></td>
+</tr>
+<tr>
+<td><code>HYDRA_EVENT_FAILED</code></td>
+<td>The job stopped with an error.</td>
+<td><code>error</code>, <code>http_status</code>, <code>os_error</code></td>
+</tr>
+<tr>
+<td><code>HYDRA_EVENT_CANCELLED</code></td>
+<td>The job was cancelled.</td>
+<td></td>
+</tr>
+<tr>
+<td><code>HYDRA_EVENT_ENGINE_SHUTDOWN</code></td>
+<td>The last event of the engine. <code>job_id</code> is 0.</td>
+<td></td>
+</tr>
+<tr>
+<td><code>HYDRA_EVENT_SOURCE_CHANGED</code>, <code>HYDRA_EVENT_STALLED</code></td>
+<td>Defined, but version 1.0.0 does not send them.</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<h3 id="order">Order</h3>
+<p>For one job the order is:</p>
+<pre class="text"><code>JOB_CREATED
+JOB_QUEUED -&gt; JOB_STARTED -&gt; RESOLVED -&gt; PROGRESS (many) -&gt; VERIFYING -&gt; end</code></pre>
+<ul>
+<li>The end is one of PAUSED, COMPLETED, FAILED or CANCELLED. After it, the job sends nothing until you start it again. No old PROGRESS arrives late.</li>
+<li>Any step can be missing. A bad host fails before RESOLVED. A small file can complete with no PROGRESS.</li>
+<li>RETRYING goes back to a new RESOLVED, or to the end.</li>
+<li>RESUMED comes close to the JOB_QUEUED of the same resume. Do not depend on which of the two is first.</li>
+<li>Two jobs have no order between them.</li>
+</ul>
+<h3 id="what-can-be-lost">What can be lost</h3>
+<p>The queue has a limit, <code>event_queue_capacity</code>. A slow reader does not lose the result of a job:</p>
+<ul>
+<li>PROGRESS: only the newest one of each job waits in the queue.</li>
+<li>COMPLETED, FAILED, CANCELLED and ENGINE_SHUTDOWN are never dropped.</li>
+<li>When the queue is full, the oldest of the other events is dropped. <code>dropped_events</code> in the next event counts them.</li>
+</ul>
+<p>So use COMPLETED, FAILED and CANCELLED for your logic, and read the state when you need to be sure of anything else.</p>
+<h3 id="waiting">Waiting</h3>
+<table>
+<thead>
+<tr>
+<th>Return code</th>
+<th>Meaning</th>
+<th>Do this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HYDRA_OK</code></td>
+<td><code>out</code> has an event.</td>
+<td>Handle it.</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_AGAIN</code></td>
+<td>Time ran out, or <code>hydra_event_wake</code> was called.</td>
+<td>Check your own flags and wait again.</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_SHUTDOWN</code></td>
+<td>The engine stopped and the queue is empty.</td>
+<td>End the loop.</td>
+</tr>
+</tbody>
+</table>
+<p>Do not write <code>while (hydra_event_wait(...) != HYDRA_OK) continue;</code>. After a shutdown it never ends.</p>
+<h2 id="errors">Errors</h2>
+<p>Almost every call returns a <code>hydra_error_code_t</code>. There are two places to read the detail, because there are two kinds of failure:</p>
+<ul>
+<li><strong>The call failed.</strong> Call <code>hydra_last_error</code> on the same thread, before any other hydra call. It gives the message, the system error and the HTTP status. Reading it also clears it, so read it once.</li>
+<li><strong>The job failed later.</strong> The call was fine and the event has <code>error</code>, <code>http_status</code> and <code>os_error</code>. The message is in the job snapshot, in <code>error_message</code>.</li>
+</ul>
+<pre class="sourceCode c"><code class="sourceCode c"><span class="dt">static</span> <span class="dt">void</span> report<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span> <span class="dt">const</span> hydra_event_t <span class="op">*</span>ev<span class="op">)</span>
+<span class="op">{</span>
+    hydra_job_snapshot_t s<span class="op">;</span>
+    <span class="cf">if</span> <span class="op">(</span>hydra_job_get_snapshot<span class="op">(</span>engine<span class="op">,</span> ev<span class="op">-&gt;</span>job_id<span class="op">,</span> <span class="op">&amp;</span>s<span class="op">)</span> <span class="op">!=</span> HYDRA_OK<span class="op">)</span> <span class="op">{</span>
+        <span class="cf">return</span><span class="op">;</span>
+    <span class="op">}</span>
+    fprintf<span class="op">(</span>stderr<span class="op">,</span> <span class="st">&quot;job </span><span class="sc">%llu</span><span class="st">: </span><span class="sc">%s</span><span class="st">, HTTP </span><span class="sc">%d</span><span class="st">, system error </span><span class="sc">%d</span><span class="st">: </span><span class="sc">%s\n</span><span class="st">&quot;</span><span class="op">,</span>
+            <span class="op">(</span><span class="dt">unsigned</span> <span class="dt">long</span> <span class="dt">long</span><span class="op">)</span>ev<span class="op">-&gt;</span>job_id<span class="op">,</span> hydra_error_name<span class="op">(</span>ev<span class="op">-&gt;</span>error<span class="op">),</span>
+            <span class="op">(</span><span class="dt">int</span><span class="op">)</span>ev<span class="op">-&gt;</span>http_status<span class="op">,</span> <span class="op">(</span><span class="dt">int</span><span class="op">)</span>ev<span class="op">-&gt;</span>os_error<span class="op">,</span> s<span class="op">.</span>error_message<span class="op">.</span>data<span class="op">);</span>
+    hydra_job_snapshot_free<span class="op">(&amp;</span>s<span class="op">);</span>
+<span class="op">}</span></code></pre>
+<p>Use the code in your logic and show the message to people. The text of a message can change.</p>
+<h3 id="every-code">Every code</h3>
+<p>“Engine retries” says if the engine tries again by itself, up to <code>max_retries</code> times. “Start again” says if it makes sense for you to call <code>hydra_job_start</code> after the job failed.</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Cause</th>
+<th>Engine retries</th>
+<th>Start again</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HYDRA_OK</code></td>
+<td>Success.</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_INVALID_ARGUMENT</code></td>
+<td>NULL where a value is needed, text that is not UTF-8, a config that was not initialized, a value out of range, or a bad header, proxy or digest.</td>
+<td>no</td>
+<td>no, fix the call</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_INVALID_URL</code></td>
+<td>The URL cannot be read, or is not <code>http</code>, <code>https</code> or <code>ftp</code>. Also a redirect to such a URL.</td>
+<td>no</td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_INVALID_STATE</code></td>
+<td>The job is in the wrong state for this call. Or the engine has no <code>state_path</code>, and you called snapshot or restore.</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_UNSUPPORTED</code></td>
+<td>The state file is from a newer hydra.</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_AGAIN</code></td>
+<td>No event now. Not a failure.</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_NETWORK</code></td>
+<td>The server answered with an HTTP error. <code>http_status</code> has the number.</td>
+<td>yes, for every status, 404 too</td>
+<td>for 5xx and 429, later</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_CONNECTION</code></td>
+<td>Connection refused, reset or closed.</td>
+<td>yes</td>
+<td>yes, later</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_TIMEOUT</code></td>
+<td>The network timed out. From <code>hydra_engine_shutdown</code>: a transfer was still stopping.</td>
+<td>yes</td>
+<td>yes</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_PROTOCOL</code></td>
+<td>A wrong or cut answer, a TLS failure such as a bad certificate, or more than 10 redirects. From restore: the state file is damaged.</td>
+<td>yes</td>
+<td>sometimes</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_IO</code></td>
+<td>A file error with no code of its own. <strong>A host name that does not resolve also gives this code</strong>, with <code>os_error</code> 0.</td>
+<td>no</td>
+<td>yes, if it was the host name</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_PERMISSION</code></td>
+<td>You may not write the file.</td>
+<td>no</td>
+<td>after you fix it</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_NO_SPACE</code></td>
+<td>The disk is full. On Windows a full disk gives <code>HYDRA_ERR_IO</code> with <code>os_error</code> 112.</td>
+<td>no</td>
+<td>after you free space</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_CHECKSUM</code></td>
+<td>The bytes do not match the digest.</td>
+<td>no</td>
+<td>only after you delete the file, see below</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_VERIFICATION</code></td>
+<td>The file could not be read for hashing. Or no mirror has the size that the Metalink states.</td>
+<td>no</td>
+<td>sometimes</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_CANCELLED</code></td>
+<td>The work was stopped. You see the CANCELLED event, not this code.</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_NOT_FOUND</code></td>
+<td>No job with that id. From restore: no state file yet. As a job error: the folder of <code>output_path</code> does not exist. From <code>hydra_last_error</code>: nothing failed.</td>
+<td>no</td>
+<td>after you make the folder</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_ALREADY_EXISTS</code></td>
+<td>The system said that a file exists. Rare.</td>
+<td>no</td>
+<td></td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_RESOURCE_LIMIT</code></td>
+<td>The runtime policy does not allow the network now.</td>
+<td>no</td>
+<td>after you change the policy</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_SHUTDOWN</code></td>
+<td>The engine was shut down.</td>
+<td></td>
+<td>make a new engine</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_INTERNAL</code></td>
+<td>A bug in hydra. Please report it with the message.</td>
+<td>no</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>After <code>HYDRA_ERR_CHECKSUM</code> the full, wrong file stays on disk and the engine still counts its bytes as present. Another start only hashes the same file again. Delete the file, then start the job, and it downloads everything again.</p>
+<h3 id="retries">Retries</h3>
+<p>One try covers the whole job: ask the sources, transfer, finish. The engine makes one try plus <code>max_retries</code> more. It waits up to 0.5 s before the second try, and doubles the limit each time to at most 30 s. Finished ranges are kept between tries.</p>
+<p><code>max_retries = 0</code> means “use the default”, which is 3. You cannot turn retries off; the smallest number is 1.</p>
+<h2 id="progress-numbers">Progress numbers</h2>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Note</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>bytes_downloaded</code></td>
+<td>Includes bytes from earlier runs of a resumed job.</td>
+</tr>
+<tr>
+<td><code>total_bytes</code></td>
+<td>0 when the server does not say the size. Check before you divide.</td>
+</tr>
+<tr>
+<td><code>bytes_per_second</code></td>
+<td>Smoothed. Use it for display.</td>
+</tr>
+<tr>
+<td><code>average_bytes_per_second</code></td>
+<td>Only bytes from this start, divided by its time.</td>
+</tr>
+<tr>
+<td><code>eta_seconds</code></td>
+<td>0 when unknown, and also at the end.</td>
+</tr>
+<tr>
+<td><code>active_connections</code></td>
+<td>Starts at 1 and grows only while more connections help.</td>
+</tr>
+</tbody>
+</table>
+<p>You do not need events to draw a progress bar. <code>hydra_job_get_progress</code> returns the same struct at any time.</p>
+<h2 id="memory-and-strings">Memory and strings</h2>
+<p><strong>You give, hydra copies.</strong> Every string, array and struct you pass in is copied before the call returns. This includes the <code>urls</code>, <code>headers</code>, <code>proxy</code> and <code>digest</code> pointers in a config. Strings must be UTF-8 and end with a zero byte.</p>
+<p><strong>hydra gives, hydra frees:</strong></p>
+<table>
+<thead>
+<tr>
+<th>You got it from</th>
+<th>Free it with</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>hydra_engine_create</code></td>
+<td><code>hydra_engine_destroy</code></td>
+</tr>
+<tr>
+<td><code>hydra_last_error</code></td>
+<td><code>hydra_error_free</code></td>
+</tr>
+<tr>
+<td><code>hydra_job_get_snapshot</code></td>
+<td><code>hydra_job_snapshot_free</code></td>
+</tr>
+<tr>
+<td><code>hydra_engine_list_jobs</code></td>
+<td><code>hydra_job_id_array_free</code></td>
+</tr>
+<tr>
+<td><code>hydra_job_get_sources</code></td>
+<td><code>hydra_source_array_free</code></td>
+</tr>
+<tr>
+<td><code>hydra_metalink_parse</code>, <code>hydra_metalink_open</code>, <code>hydra_metalink_fetch</code></td>
+<td><code>hydra_metalink_free</code></td>
+</tr>
+<tr>
+<td><code>hydra_metalink_files</code></td>
+<td><code>hydra_metalink_file_array_free</code></td>
+</tr>
+<tr>
+<td><code>hydra_metalink_mirrors</code></td>
+<td><code>hydra_metalink_url_array_free</code></td>
+</tr>
+<tr>
+<td><code>hydra_error_name</code>, <code>hydra_ffi_version_string</code></td>
+<td>nothing, the text is static</td>
+</tr>
+<tr>
+<td>events, progress, metrics, policy</td>
+<td>nothing, they are plain copies</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>A free function releases the whole result, with the strings inside. Do not call <code>hydra_string_free</code> on a string that is a field of such a result.</li>
+<li>Every free function takes NULL, except <code>hydra_string_free</code>, which takes the struct by value and accepts an empty one.</li>
+<li>The struct free functions clear your struct, so a second call does nothing. A second free of an engine or a Metalink document is a bug.</li>
+<li>A <code>hydra_string_t</code> is valid until you free the result. <code>data</code> can be NULL when there is no value. An empty text in a snapshot is <code>""</code>, not NULL.</li>
+<li>When a call fails, it does not write its result. Do not free it.</li>
+</ul>
+<h2 id="threads-and-callbacks">Threads and callbacks</h2>
+<p>You can call every function from any thread, and from several threads at once. There are three limits:</p>
+<ul>
+<li><code>hydra_engine_destroy</code> must be the last call. No other thread may be inside a hydra call on that engine.</li>
+<li>Read events on one thread. More threads are safe, but each event goes to only one of them.</li>
+<li><code>hydra_last_error</code> belongs to the thread that made the failing call.</li>
+</ul>
+<p>These calls can block: <code>hydra_event_wait</code>, <code>hydra_engine_shutdown</code>, <code>hydra_engine_destroy</code>, <code>hydra_engine_snapshot</code>, <code>hydra_engine_restore</code>, <code>hydra_metalink_open</code> and <code>hydra_metalink_fetch</code>. Do not call them on a UI thread. With a <code>state_path</code>, <code>hydra_job_remove</code>, <code>hydra_job_set_output_path</code> and a cancel of an inactive job also write the state file.</p>
+<p>Hydra installs no signal handlers. Do not call hydra from a signal handler. Set a flag there and act on it in your loop.</p>
+<h3 id="callbacks">Callbacks</h3>
+<p>There are two callbacks, and both are optional. The event callback gets the same events as the queue, in addition to the queue. It is marked experimental. The log callback gets <a href="recipes.html#logging">log lines</a>.</p>
+<p>In both callbacks:</p>
+<ul>
+<li>The callback can run on an engine thread, or on your own thread inside the call that caused it. For example, <code>hydra_job_create</code> calls it with JOB_CREATED before it returns. Do not hold a lock during a hydra call if the callback takes the same lock.</li>
+<li>Return fast. A slow callback slows down the download.</li>
+<li>The pointer you receive is valid only during the callback. Copy what you need.</li>
+<li>Do not call hydra from the callback.</li>
+<li><code>user_data</code> must live until the callback is cleared. For the log callback, no call is running once you have cleared it. For the event callback, one last call can still be running at that moment.</li>
+</ul>
+<h2 id="saving-and-restoring">Saving and restoring</h2>
+<p>Set <code>state_path</code> and the engine keeps its jobs in that file. The file has the URLs, the path, the settings and the record of finished ranges. The data itself is in the output file.</p>
+<p>The engine writes the state file by itself only when a job pauses, ends, is removed or gets a new path, and at shutdown. It does <strong>not</strong> write it while a job runs. If your program can crash or be killed, call <code>hydra_engine_snapshot</code> after you create a job and every few seconds during a download, as the client above does.</p>
+<p><code>hydra_engine_restore</code> loads the file into a new engine. Call it once, before you create jobs:</p>
+<ul>
+<li><code>HYDRA_ERR_NOT_FOUND</code> on the first run is normal.</li>
+<li>Nothing starts by itself. A job that was active comes back as PAUSED. Other jobs keep their state, so a failed job is still FAILED. Use <code>hydra_job_start</code>, which works for all of them.</li>
+<li>Job ids stay the same.</li>
+<li>If you create a job before the restore, it can get the id of a saved job, and that saved job is then skipped. The next save also replaces the old file.</li>
+<li>Use one state file for one engine. Two engines overwrite each other’s file.</li>
+</ul>
+<p>Some things are not saved, and you must set them again:</p>
+<table>
+<thead>
+<tr>
+<th>Not saved</th>
+<th>What you can do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The password. The user name is saved.</td>
+<td><code>hydra_job_set_credentials</code></td>
+</tr>
+<tr>
+<td>A rate limit you set with <code>hydra_job_set_max_bytes_per_second</code></td>
+<td>Set it again. The limit from the job config is saved.</td>
+</tr>
+<tr>
+<td>The proxy password</td>
+<td>Nothing. Create the job again.</td>
+</tr>
+<tr>
+<td><code>Authorization</code>, <code>Proxy-Authorization</code> and <code>Cookie</code> headers</td>
+<td>Nothing. Create the job again.</td>
+</tr>
+</tbody>
+</table>
+<p>A new job starts from zero, so for logins prefer <code>username</code> and <code>password</code> over an <code>Authorization</code> header when a restart must be able to continue.</p>
+<p>URLs are saved in full, with the query part. If your links have a token in them, protect the state file like a password.</p>
+<h2 id="shutting-down">Shutting down</h2>
+<ol type="1">
+<li><code>hydra_engine_shutdown(engine, timeout_ms)</code> pauses the active jobs, saves the state and closes the queue. No new network work starts after it returns. <code>HYDRA_ERR_TIMEOUT</code> means that a transfer needed longer to stop. The state is saved in that case too.</li>
+<li>The event reader gets the last events, then <code>HYDRA_ERR_SHUTDOWN</code>. Wait for that thread to end.</li>
+<li><code>hydra_engine_destroy(engine)</code> frees everything.</li>
+</ol>
+<p>After a shutdown you can still read states, snapshots and metrics until you destroy the engine. Calls that start work return <code>HYDRA_ERR_SHUTDOWN</code>.</p>
+<p>If you skip step 1, destroy does it for you with a limit of 2 seconds. That is correct for a small program with one thread.</p>
+</main></div>
+</div>
+<footer>
+<p>Powered by <a href="https://sensifai.com">Sensifai</a></p>
+<ul>
+<li><a href="../manual.html">Manual</a></li>
+<li><a href="https://github.com/Sensifai-BV/hydra/releases">Releases</a></li>
+<li><a href="https://github.com/Sensifai-BV/hydra/issues">Report a bug</a></li>
+<li><a href="https://github.com/Sensifai-BV/hydra/blob/main/LICENSING.md">License</a></li>
+<li><a href="../privacy.html">Privacy</a></li>
+</ul>
+</footer>
+</body>
+</html>

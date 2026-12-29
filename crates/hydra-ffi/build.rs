@@ -11,7 +11,6 @@ fn main() {
         description: "Hydra download engine library",
         original_filename: "hydra.dll",
         internal_name: "hydra",
-        icon: false,
         library: true,
     });
 }

@@ -1,0 +1,2002 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reference: libhydra | Hydra</title>
+<meta name="description" content="Every libhydra function, struct field, constant and default.">
+<link rel="canonical" href="https://hydra.sensifai.com/libhydra/reference.html">
+<meta property="og:title" content="Reference: libhydra">
+<meta property="og:description" content="Every libhydra function, struct field, constant and default.">
+<meta property="og:url" content="https://hydra.sensifai.com/libhydra/reference.html">
+<meta property="og:image" content="https://hydra.sensifai.com/logo.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Hydra">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101211">
+<link rel="icon" type="image/png" href="../logo-64.png">
+<script>try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header>
+<a class="brand" href=".././"><img src="../logo-64.png" alt="" width="28" height="28">Hydra</a>
+<nav aria-label="Main"><a href="../install.html">Install</a><a href="../features.html">Features</a><a href="../cli.html">CLI</a><a href="../libhydra/" aria-current="page">libhydra</a><a class="github" href="https://github.com/Sensifai-BV/hydra">GitHub<span class="stars" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .9l2.2 4.5 4.9.7-3.5 3.5.8 4.9L8 12.2l-4.4 2.3.8-4.9L.9 6.1l4.9-.7z"/></svg><b></b></span></a><button class="theme" type="button" aria-label="Dark theme"><svg viewBox="0 0 24 24" aria-hidden="true"><mask id="crescent"><rect width="24" height="24" fill="#fff" stroke="none"/><circle class="shade" cx="17" cy="7" r="7" fill="#000"/></mask><circle class="disc" cx="12" cy="12" r="5" mask="url(#crescent)"/><path class="rays" d="M12 1.5v2M12 20.5v2M1.5 12h2M20.5 12h2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M4.6 19.4L6 18M18 6l1.4-1.4"/></svg></button></nav>
+</header>
+<div id="content">
+<div class="doc"><nav class="side" aria-label="Contents"><p>Guides</p><ul><li><a href="index.html">Getting started</a></li><li><a href="usage.html">Using the engine</a></li><li><a href="recipes.html">Recipes</a></li><li><a href="reference.html" aria-current="page">Reference</a></li><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="bindings.html">Language bindings</a></li><li><a href="abi.html">ABI specification</a></li><li><a href="linux.html">Linux</a></li><li><a href="macos.html">macOS</a></li><li><a href="windows.html">Windows</a></li><li><a href="android.html">Android</a></li><li><a href="ios.html">iOS</a></li><li><a href="other-platforms.html">Other platforms</a></li></ul><p>On this page</p><ul><li><a href="#rules-for-every-function">Rules for every function</a></li>
+<li><a href="#version-and-errors">Version and errors</a></li>
+<li><a href="#configuration">Configuration</a></li>
+<li><a href="#engine">Engine</a></li>
+<li><a href="#jobs">Jobs</a></li>
+<li><a href="#events">Events</a></li>
+<li><a href="#metalink">Metalink</a></li>
+<li><a href="#structs-you-fill-in">Structs you fill in</a></li>
+<li><a href="#structs-hydra-fills-in">Structs hydra fills in</a></li>
+<li><a href="#handles-ids-and-callback-types">Handles, ids and callback types</a></li>
+<li><a href="#enums">Enums</a></li>
+<li><a href="#constants-and-macros">Constants and macros</a></li></ul></nav><main><h1 id="reference">Reference</h1>
+<p>Every function, struct, constant and default in <code>hydra.h</code>, for version 1.0.0 of the library and ABI version 1. <a href="usage.html">Using the engine</a> explains how the parts work together.</p>
+<h2 id="rules-for-every-function">Rules for every function</h2>
+<p>These are true unless the entry says something else.</p>
+<ul>
+<li>A function that returns <code>hydra_error_code_t</code> gives <code>HYDRA_OK</code> when it worked. Read the detail of a failure with <code>hydra_last_error</code> on the same thread.</li>
+<li>It is safe to call from any thread, and it does not block.</li>
+<li>A NULL engine, document or <code>out</code> pointer gives <code>HYDRA_ERR_INVALID_ARGUMENT</code>.</li>
+<li>An unknown <code>job_id</code> gives <code>HYDRA_ERR_NOT_FOUND</code>.</li>
+<li>After <code>hydra_engine_shutdown</code>, calls that create or start work or change engine limits give <code>HYDRA_ERR_SHUTDOWN</code>. Calls that read still work.</li>
+<li>When a call fails, <code>out</code> is not written.</li>
+<li>Strings and arrays you pass in are copied during the call.</li>
+<li>A panic inside the library gives <code>HYDRA_ERR_INTERNAL</code>. It never reaches your code.</li>
+</ul>
+<h2 id="version-and-errors">Version and errors</h2>
+<h3 id="hydra_ffi_abi_version">hydra_ffi_abi_version</h3>
+<pre class="sourceCode c"><code class="sourceCode c"><span class="dt">uint32_t</span> hydra_ffi_abi_version<span class="op">(</span><span class="dt">void</span><span class="op">);</span></code></pre>
+<p>Returns the ABI version of the library. Compare it with <code>HYDRA_FFI_ABI_VERSION</code> at the start of your program, and stop if they differ.</p>
+<h3 id="hydra_ffi_version_string">hydra_ffi_version_string</h3>
+<pre class="sourceCode c"><code class="sourceCode c"><span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>hydra_ffi_version_string<span class="op">(</span><span class="dt">void</span><span class="op">);</span></code></pre>
+<p>Returns the version of the library, such as <code>"1.0.0"</code>. Do not free it.</p>
+<h3 id="hydra_error_name">hydra_error_name</h3>
+<pre class="sourceCode c"><code class="sourceCode c"><span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>hydra_error_name<span class="op">(</span><span class="dt">uint32_t</span> code<span class="op">);</span></code></pre>
+<p>Returns the name of a code, such as <code>"HYDRA_ERR_TIMEOUT"</code>. For an unknown code it returns <code>"HYDRA_ERR_UNKNOWN"</code>, never NULL. Do not free it.</p>
+<h3 id="hydra_last_error">hydra_last_error</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_last_error<span class="op">(</span>hydra_error_t <span class="op">*</span>out<span class="op">);</span></code></pre>
+<p>Gives the detail of the last failed call on this thread, and clears it. Every other hydra call on the thread except the free functions clears it too, so read it first.</p>
+<p>Returns <code>HYDRA_OK</code> when <code>out</code> has a failure. Returns <code>HYDRA_ERR_NOT_FOUND</code> when there is none, and then <code>out-&gt;code</code> is <code>HYDRA_OK</code>. Free the result with <code>hydra_error_free</code>. It is safe to do that in both cases.</p>
+<p>This is only for calls that failed. For a job that failed, read the event and the snapshot.</p>
+<h3 id="hydra_error_free">hydra_error_free</h3>
+<pre class="sourceCode c"><code class="sourceCode c"><span class="dt">void</span> hydra_error_free<span class="op">(</span>hydra_error_t <span class="op">*</span>e<span class="op">);</span></code></pre>
+<p>Frees the message in the struct. NULL is allowed. The struct itself is yours.</p>
+<h3 id="hydra_string_free">hydra_string_free</h3>
+<pre class="sourceCode c"><code class="sourceCode c"><span class="dt">void</span> hydra_string_free<span class="op">(</span>hydra_string_t value<span class="op">);</span></code></pre>
+<p>Frees one <code>hydra_string_t</code>. No function in this version returns a string by itself, so you do not need it for snapshots, errors or arrays. Use their own free functions.</p>
+<h3 id="hydra_succeeded-hydra_failed-hydra_is_error">hydra_succeeded, hydra_failed, hydra_is_error</h3>
+<pre class="sourceCode c"><code class="sourceCode c"><span class="dt">static</span> <span class="kw">inline</span> <span class="dt">int</span> hydra_succeeded<span class="op">(</span><span class="dt">int</span> code<span class="op">);</span>
+<span class="dt">static</span> <span class="kw">inline</span> <span class="dt">int</span> hydra_failed<span class="op">(</span><span class="dt">int</span> code<span class="op">);</span>
+<span class="dt">static</span> <span class="kw">inline</span> <span class="dt">int</span> hydra_is_error<span class="op">(</span><span class="dt">int</span> code<span class="op">);</span></code></pre>
+<p>Small helpers in the header. They are not symbols in the library, so a binding must write its own. The macros <code>HYDRA_SUCCEEDED(code)</code>, <code>HYDRA_FAILED(code)</code> and <code>HYDRA_IS_ERROR(code)</code> call them.</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th><code>hydra_succeeded</code></th>
+<th><code>hydra_failed</code></th>
+<th><code>hydra_is_error</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HYDRA_OK</code></td>
+<td>1</td>
+<td>0</td>
+<td>0</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_AGAIN</code></td>
+<td>0</td>
+<td>1</td>
+<td>0</td>
+</tr>
+<tr>
+<td>any other</td>
+<td>0</td>
+<td>1</td>
+<td>1</td>
+</tr>
+</tbody>
+</table>
+<h2 id="configuration">Configuration</h2>
+<h3 id="hydra_engine_config_init">hydra_engine_config_init</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_engine_config_init<span class="op">(</span>hydra_engine_config_t <span class="op">*</span>config<span class="op">,</span>
+                                            <span class="dt">uint32_t</span> struct_size<span class="op">);</span></code></pre>
+<p>Fills the struct with <a href="#hydra_engine_config_t">the defaults</a>. In C and C++ use the macro <code>HYDRA_ENGINE_CONFIG_INIT(&amp;config)</code>, which passes the size for you. From another language, pass the size of your own struct.</p>
+<p>A size below 8 or above 4096 gives <code>HYDRA_ERR_INVALID_ARGUMENT</code>.</p>
+<h3 id="hydra_job_config_init">hydra_job_config_init</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_job_config_init<span class="op">(</span>hydra_job_config_t <span class="op">*</span>config<span class="op">,</span>
+                                         <span class="dt">uint32_t</span> struct_size<span class="op">);</span></code></pre>
+<p>The same for a job, with <a href="#hydra_job_config_t">these defaults</a>. In C and C++ use <code>HYDRA_JOB_CONFIG_INIT(&amp;job)</code>.</p>
+<h3 id="hydra_runtime_policy_init">hydra_runtime_policy_init</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_runtime_policy_init<span class="op">(</span>hydra_runtime_policy_t <span class="op">*</span>policy<span class="op">);</span></code></pre>
+<p>Fills the policy with <a href="#hydra_runtime_policy_t">the defaults</a>: any network and full power.</p>
+<h2 id="engine">Engine</h2>
+<h3 id="hydra_engine_create">hydra_engine_create</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_engine_t <span class="op">*</span>hydra_engine_create<span class="op">(</span><span class="dt">const</span> hydra_engine_config_t <span class="op">*</span>config<span class="op">);</span></code></pre>
+<p>Makes an engine and starts its threads. Returns NULL on failure, with the reason in <code>hydra_last_error</code>. It takes some milliseconds. It does not read the state file: call <code>hydra_engine_restore</code> for that.</p>
+<p>Free it with <code>hydra_engine_destroy</code>.</p>
+<h3 id="hydra_engine_shutdown">hydra_engine_shutdown</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_engine_shutdown<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span>
+                                         <span class="dt">uint32_t</span> timeout_ms<span class="op">);</span></code></pre>
+<p>Pauses the active jobs, saves the state if there is a <code>state_path</code>, sends <code>HYDRA_EVENT_ENGINE_SHUTDOWN</code> and closes the event queue. <strong>Blocks</strong> for up to about <code>timeout_ms</code>.</p>
+<p>Returns <code>HYDRA_OK</code> when every transfer has stopped, and <code>HYDRA_ERR_TIMEOUT</code> when one was still stopping. In both cases the engine is shut down and starts nothing new. A second call returns <code>HYDRA_OK</code>. The engine cannot be started again.</p>
+<h3 id="hydra_engine_destroy">hydra_engine_destroy</h3>
+<pre class="sourceCode c"><code class="sourceCode c"><span class="dt">void</span> hydra_engine_destroy<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">);</span></code></pre>
+<p>Frees the engine. NULL is allowed. <strong>Blocks</strong> for up to about half a second, and up to 2 seconds more if you did not call <code>hydra_engine_shutdown</code> first.</p>
+<p>No other thread may be inside a call on this engine, and nobody may use the handle afterwards.</p>
+<h3 id="hydra_engine_set_policy">hydra_engine_set_policy</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_engine_set_policy<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span>
+                                           <span class="dt">const</span> hydra_runtime_policy_t <span class="op">*</span>policy<span class="op">);</span></code></pre>
+<p>Replaces the runtime policy. It applies to jobs that start after the call. An unknown <code>network_policy</code> or <code>power_mode</code> gives <code>HYDRA_ERR_INVALID_ARGUMENT</code>.</p>
+<h3 id="hydra_engine_get_policy">hydra_engine_get_policy</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_engine_get_policy<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span>
+                                           hydra_runtime_policy_t <span class="op">*</span>out<span class="op">);</span></code></pre>
+<p>Copies the current policy to <code>out</code>.</p>
+<h3 id="hydra_engine_set_max_bytes_per_second">hydra_engine_set_max_bytes_per_second</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_engine_set_max_bytes_per_second<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span>
+                                                         <span class="dt">uint64_t</span> bytes_per_second<span class="op">);</span></code></pre>
+<p>Changes the speed limit for all jobs together. 0 means no limit. Running downloads follow it at once.</p>
+<h3 id="hydra_engine_set_max_jobs">hydra_engine_set_max_jobs</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_engine_set_max_jobs<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span>
+                                             <span class="dt">uint32_t</span> max_jobs<span class="op">);</span></code></pre>
+<p>Changes how many jobs run at the same time. 0 gives <code>HYDRA_ERR_INVALID_ARGUMENT</code>. A higher number starts waiting jobs at once. A lower number does not stop running jobs.</p>
+<h3 id="hydra_engine_get_metrics">hydra_engine_get_metrics</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_engine_get_metrics<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span>
+                                            hydra_metrics_t <span class="op">*</span>out<span class="op">);</span></code></pre>
+<p>Copies the <a href="#hydra_metrics_t">counters</a> to <code>out</code>.</p>
+<h3 id="hydra_engine_list_jobs">hydra_engine_list_jobs</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_engine_list_jobs<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span>
+                                          hydra_job_id_array_t <span class="op">*</span>out<span class="op">);</span></code></pre>
+<p>Gives the id of every job in the engine, in the order they were created. Free the result with <code>hydra_job_id_array_free</code>.</p>
+<h3 id="hydra_job_id_array_free">hydra_job_id_array_free</h3>
+<pre class="sourceCode c"><code class="sourceCode c"><span class="dt">void</span> hydra_job_id_array_free<span class="op">(</span>hydra_job_id_array_t <span class="op">*</span>a<span class="op">);</span></code></pre>
+<p>Frees the array and clears the struct. NULL is allowed.</p>
+<h3 id="hydra_engine_snapshot">hydra_engine_snapshot</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_engine_snapshot<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">);</span></code></pre>
+<p>Writes all jobs to the state file now. <strong>Blocks</strong> while it writes. The write is atomic: a crash leaves the old file or the new one, never half of one.</p>
+<p>Returns <code>HYDRA_ERR_INVALID_STATE</code> when the engine has no <code>state_path</code>, or a file error such as <code>HYDRA_ERR_PERMISSION</code>. The engine saves by itself only when a job pauses, ends, is removed or gets a new path, and at shutdown.</p>
+<h3 id="hydra_engine_restore">hydra_engine_restore</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_engine_restore<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span>
+                                        <span class="dt">size_t</span> <span class="op">*</span>out_restored<span class="op">);</span></code></pre>
+<p>Loads the jobs from the state file. <strong>Blocks</strong> while it reads. <code>out_restored</code> receives the number of jobs and can be NULL. Nothing starts.</p>
+<p>A job that was active comes back as <code>HYDRA_JOB_PAUSED</code>. Other jobs keep their state. A job whose id is already in the engine is skipped.</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Reason</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HYDRA_ERR_NOT_FOUND</code></td>
+<td>There is no state file. Normal on the first run.</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_INVALID_STATE</code></td>
+<td>The engine has no <code>state_path</code>.</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_PROTOCOL</code></td>
+<td>The file is not a hydra state file.</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_UNSUPPORTED</code></td>
+<td>A newer hydra wrote the file.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hydra_engine_set_log_callback">hydra_engine_set_log_callback</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_engine_set_log_callback<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span>
+                                                 hydra_log_callback callback<span class="op">,</span>
+                                                 <span class="dt">void</span> <span class="op">*</span>user_data<span class="op">,</span>
+                                                 <span class="dt">uint32_t</span> max_level<span class="op">);</span></code></pre>
+<p>Installs a log callback for this engine, or removes it when <code>callback</code> is NULL. <code>max_level</code> is a <a href="#hydra_log_level_t">log level</a>. A larger number than <code>HYDRA_LOG_TRACE</code> gives <code>HYDRA_ERR_INVALID_ARGUMENT</code>.</p>
+<p>Once the call that removes it returns, no callback is running and you can free <code>user_data</code>. Do not call hydra from the callback. See <a href="usage.html#callbacks">callbacks</a>.</p>
+<h2 id="jobs">Jobs</h2>
+<h3 id="hydra_job_create">hydra_job_create</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_job_create<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span>
+                                    <span class="dt">const</span> hydra_job_config_t <span class="op">*</span>config<span class="op">,</span>
+                                    hydra_job_id_t <span class="op">*</span>out_job_id<span class="op">);</span></code></pre>
+<p>Makes a job from a <a href="#hydra_job_config_t">job config</a> and writes its id. It starts only when <code>auto_start</code> is set. Sends <code>HYDRA_EVENT_JOB_CREATED</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Reason</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HYDRA_ERR_INVALID_URL</code></td>
+<td>A URL cannot be read or has another scheme.</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_INVALID_ARGUMENT</code></td>
+<td>The config was not initialized, or has no URL, no path, a path that ends in <code>/</code>, or a bad header, proxy, checksum or priority.</td>
+</tr>
+</tbody>
+</table>
+<p>The network and the disk are not touched yet. A missing folder or a wrong host shows up later as <code>HYDRA_EVENT_FAILED</code>.</p>
+<h3 id="hydra_job_create_from_metalink">hydra_job_create_from_metalink</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_job_create_from_metalink<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span>
+                                                  hydra_metalink_t <span class="op">*</span>document<span class="op">,</span>
+                                                  <span class="dt">size_t</span> file_index<span class="op">,</span>
+                                                  <span class="dt">const</span> hydra_job_config_t <span class="op">*</span>config<span class="op">,</span>
+                                                  hydra_job_id_t <span class="op">*</span>out_job_id<span class="op">);</span></code></pre>
+<p>Makes a job for one file of a Metalink document. <code>config</code> works as in <code>hydra_job_create</code>, but <code>urls</code> and <code>url_count</code> are ignored. Your own <code>checksum</code> wins over the one in the document. The document can be freed after the call.</p>
+<p>Returns <code>HYDRA_ERR_INVALID_ARGUMENT</code> also when <code>file_index</code> is too large, when no mirror can be used, or when the name in the document would leave the folder.</p>
+<h3 id="hydra_job_start">hydra_job_start</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_job_start<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span>
+                                   hydra_job_id_t job_id<span class="op">);</span></code></pre>
+<p>Starts a job that is CREATED, PAUSED, FAILED or CANCELLED. Ranges that are already in the file are kept, and the rest is downloaded. Returns when the job is in the queue. An active or completed job gives <code>HYDRA_ERR_INVALID_STATE</code>.</p>
+<h3 id="hydra_job_pause">hydra_job_pause</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_job_pause<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span>
+                                   hydra_job_id_t job_id<span class="op">);</span></code></pre>
+<p>Asks an active job to stop and keep its data. Wait for <code>HYDRA_EVENT_PAUSED</code>. A job that is not active gives <code>HYDRA_ERR_INVALID_STATE</code>.</p>
+<p>If the job finishes at the same moment, you get its end event instead.</p>
+<h3 id="hydra_job_resume">hydra_job_resume</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_job_resume<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span>
+                                    hydra_job_id_t job_id<span class="op">);</span></code></pre>
+<p>The same as <code>hydra_job_start</code>, but only for a PAUSED job. It also sends <code>HYDRA_EVENT_RESUMED</code>. Any other state gives <code>HYDRA_ERR_INVALID_STATE</code>.</p>
+<h3 id="hydra_job_cancel">hydra_job_cancel</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_job_cancel<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span>
+                                    hydra_job_id_t job_id<span class="op">,</span>
+                                    <span class="dt">uint32_t</span> mode<span class="op">);</span></code></pre>
+<p>Stops a job. <code>mode</code> is a <a href="#hydra_cancel_mode_t">cancel mode</a>. An active job stops a moment later, and <code>HYDRA_EVENT_CANCELLED</code> tells you when. A CREATED or PAUSED job is cancelled before the call returns.</p>
+<p>A completed, failed or cancelled job gives <code>HYDRA_ERR_INVALID_STATE</code>.</p>
+<p><code>HYDRA_CANCEL_REMOVE_PARTIAL</code> deletes the file at <code>output_path</code> if the job wrote to it. A file that was there before and that the job has not written to is kept.</p>
+<h3 id="hydra_job_remove">hydra_job_remove</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_job_remove<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span>
+                                    hydra_job_id_t job_id<span class="op">);</span></code></pre>
+<p>Forgets a job, also in the state file. The downloaded file stays. An active job gives <code>HYDRA_ERR_INVALID_STATE</code>: pause or cancel it first, and wait for the event.</p>
+<h3 id="hydra_job_set_credentials">hydra_job_set_credentials</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_job_set_credentials<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span>
+                                             hydra_job_id_t job_id<span class="op">,</span>
+                                             <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>username<span class="op">,</span>
+                                             <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>password<span class="op">);</span></code></pre>
+<p>Sets the user name and password for HTTP Basic or FTP. NULL for both removes them. The next start uses them, so pause and resume a running job. Use it after <code>hydra_engine_restore</code>, because passwords are not saved.</p>
+<h3 id="hydra_job_set_output_path">hydra_job_set_output_path</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_job_set_output_path<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span>
+                                             hydra_job_id_t job_id<span class="op">,</span>
+                                             <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>path<span class="op">);</span></code></pre>
+<p>Changes where the file is written. An active job gives <code>HYDRA_ERR_INVALID_STATE</code>. It does not move the file. To keep what you have, move the file yourself before you start the job again. If the new path has no file, the download starts from zero.</p>
+<h3 id="hydra_job_set_max_bytes_per_second">hydra_job_set_max_bytes_per_second</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_job_set_max_bytes_per_second<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span>
+                                                      hydra_job_id_t job_id<span class="op">,</span>
+                                                      <span class="dt">uint64_t</span> bytes_per_second<span class="op">);</span></code></pre>
+<p>Changes the speed limit of one job. 0 means no limit of its own. A running download follows it at once. The new value is not saved in the state file.</p>
+<h3 id="hydra_job_get_state">hydra_job_get_state</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_job_get_state<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span>
+                                       hydra_job_id_t job_id<span class="op">,</span>
+                                       hydra_job_state_t <span class="op">*</span>out_state<span class="op">);</span></code></pre>
+<p>Gives the <a href="#hydra_job_state_t">state</a> of a job.</p>
+<h3 id="hydra_job_get_progress">hydra_job_get_progress</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_job_get_progress<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span>
+                                          hydra_job_id_t job_id<span class="op">,</span>
+                                          hydra_progress_t <span class="op">*</span>out<span class="op">);</span></code></pre>
+<p>Copies the <a href="#hydra_progress_t">progress</a> of a job. Nothing to free.</p>
+<h3 id="hydra_job_get_snapshot">hydra_job_get_snapshot</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_job_get_snapshot<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span>
+                                          hydra_job_id_t job_id<span class="op">,</span>
+                                          hydra_job_snapshot_t <span class="op">*</span>out<span class="op">);</span></code></pre>
+<p>Copies everything about a job, with its own strings, so you can hand it to another thread. Free it with <code>hydra_job_snapshot_free</code>.</p>
+<h3 id="hydra_job_snapshot_free">hydra_job_snapshot_free</h3>
+<pre class="sourceCode c"><code class="sourceCode c"><span class="dt">void</span> hydra_job_snapshot_free<span class="op">(</span>hydra_job_snapshot_t <span class="op">*</span>s<span class="op">);</span></code></pre>
+<p>Frees the strings in the snapshot and clears them. NULL is allowed.</p>
+<h3 id="hydra_job_get_sources">hydra_job_get_sources</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_job_get_sources<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span>
+                                         hydra_job_id_t job_id<span class="op">,</span>
+                                         hydra_source_array_t <span class="op">*</span>out<span class="op">);</span></code></pre>
+<p><strong>Experimental.</strong> Lists the mirrors that the job uses. The list is empty until the transfer starts, and for a server without range support. Free it with <code>hydra_source_array_free</code>.</p>
+<h3 id="hydra_source_array_free">hydra_source_array_free</h3>
+<pre class="sourceCode c"><code class="sourceCode c"><span class="dt">void</span> hydra_source_array_free<span class="op">(</span>hydra_source_array_t <span class="op">*</span>a<span class="op">);</span></code></pre>
+<p>Frees the array with its strings and clears the struct. NULL is allowed.</p>
+<h2 id="events">Events</h2>
+<h3 id="hydra_event_next">hydra_event_next</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_event_next<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span>
+                                    hydra_event_t <span class="op">*</span>out<span class="op">);</span></code></pre>
+<p>Takes the next event. Returns <code>HYDRA_ERR_AGAIN</code> when there is none, and <code>HYDRA_ERR_SHUTDOWN</code> when the engine has stopped and the queue is empty.</p>
+<h3 id="hydra_event_wait">hydra_event_wait</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_event_wait<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span>
+                                    <span class="dt">uint32_t</span> timeout_ms<span class="op">,</span>
+                                    hydra_event_t <span class="op">*</span>out<span class="op">);</span></code></pre>
+<p>The same, but <strong>blocks</strong> for up to <code>timeout_ms</code>. 0 does not wait, and <code>HYDRA_WAIT_FOREVER</code> has no limit. Returns <code>HYDRA_ERR_AGAIN</code> when the time is up or when <code>hydra_event_wake</code> was called.</p>
+<h3 id="hydra_event_wake">hydra_event_wake</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_event_wake<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">);</span></code></pre>
+<p>Makes every thread that waits in <code>hydra_event_wait</code> return <code>HYDRA_ERR_AGAIN</code>. If no thread is waiting, nothing happens and the wake is not remembered. So set your own flag first, and check it each time the wait returns.</p>
+<h3 id="hydra_event_set_callback">hydra_event_set_callback</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_event_set_callback<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span>
+                                            hydra_event_callback callback<span class="op">,</span>
+                                            <span class="dt">void</span> <span class="op">*</span>user_data<span class="op">);</span></code></pre>
+<p><strong>Experimental.</strong> Calls <code>callback</code> for each event, in addition to the queue. NULL removes it. The queue still fills up, and old events are dropped if nobody reads them. See <a href="usage.html#callbacks">callbacks</a>.</p>
+<h2 id="metalink">Metalink</h2>
+<p>A Metalink document lists the mirrors, size and checksums of one or more files. <a href="recipes.html#use-a-metalink">The recipe</a> shows the usual order of calls.</p>
+<h3 id="hydra_metalink_parse">hydra_metalink_parse</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_metalink_parse<span class="op">(</span><span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>xml<span class="op">,</span>
+                                        hydra_metalink_t <span class="op">**</span>out_document<span class="op">);</span></code></pre>
+<p>Reads a document from text in memory. A document that cannot be read, or is larger than 4 MiB, gives <code>HYDRA_ERR_INVALID_ARGUMENT</code>. Free the result with <code>hydra_metalink_free</code>.</p>
+<h3 id="hydra_metalink_open">hydra_metalink_open</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_metalink_open<span class="op">(</span><span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>path<span class="op">,</span>
+                                       hydra_metalink_t <span class="op">**</span>out_document<span class="op">);</span></code></pre>
+<p>The same for a local file. <strong>Blocks</strong> while it reads. It can also give a file error such as <code>HYDRA_ERR_NOT_FOUND</code>.</p>
+<h3 id="hydra_metalink_fetch">hydra_metalink_fetch</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_metalink_fetch<span class="op">(</span>hydra_engine_t <span class="op">*</span>engine<span class="op">,</span>
+                                        <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>url<span class="op">,</span>
+                                        hydra_metalink_t <span class="op">**</span>out_document<span class="op">);</span></code></pre>
+<p>The same for an <code>http://</code> or <code>https://</code> URL. <strong>Blocks</strong> until the document is here. It follows up to 10 redirects. It uses the user agent of the engine, but no proxy and no login. It can also give <code>HYDRA_ERR_NETWORK</code> or <code>HYDRA_ERR_INVALID_URL</code>.</p>
+<h3 id="hydra_metalink_free">hydra_metalink_free</h3>
+<pre class="sourceCode c"><code class="sourceCode c"><span class="dt">void</span> hydra_metalink_free<span class="op">(</span>hydra_metalink_t <span class="op">*</span>document<span class="op">);</span></code></pre>
+<p>Frees the document. NULL is allowed.</p>
+<h3 id="hydra_metalink_version">hydra_metalink_version</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_metalink_version_t hydra_metalink_version<span class="op">(</span>hydra_metalink_t <span class="op">*</span>document<span class="op">);</span></code></pre>
+<p>Gives the <a href="#hydra_metalink_version_t">version</a> of the format. <code>HYDRA_METALINK_UNKNOWN</code> for a bad handle.</p>
+<h3 id="hydra_metalink_files">hydra_metalink_files</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_metalink_files<span class="op">(</span>hydra_metalink_t <span class="op">*</span>document<span class="op">,</span>
+                                        hydra_metalink_file_array_t <span class="op">*</span>out<span class="op">);</span></code></pre>
+<p>Lists the files in the document. Free the result with <code>hydra_metalink_file_array_free</code>.</p>
+<h3 id="hydra_metalink_file_array_free">hydra_metalink_file_array_free</h3>
+<pre class="sourceCode c"><code class="sourceCode c"><span class="dt">void</span> hydra_metalink_file_array_free<span class="op">(</span>hydra_metalink_file_array_t <span class="op">*</span>a<span class="op">);</span></code></pre>
+<p>Frees the array with its strings and clears the struct. NULL is allowed.</p>
+<h3 id="hydra_metalink_find_file">hydra_metalink_find_file</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_metalink_find_file<span class="op">(</span>hydra_metalink_t <span class="op">*</span>document<span class="op">,</span>
+                                            <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>name<span class="op">,</span>
+                                            <span class="dt">size_t</span> <span class="op">*</span>out_index<span class="op">);</span></code></pre>
+<p>Finds a file by its full name or by the last part of its name. The index is for <code>hydra_metalink_mirrors</code> and <code>hydra_job_create_from_metalink</code>. Returns <code>HYDRA_ERR_NOT_FOUND</code> when no file has that name.</p>
+<h3 id="hydra_metalink_mirrors">hydra_metalink_mirrors</h3>
+<pre class="sourceCode c"><code class="sourceCode c">hydra_error_code_t hydra_metalink_mirrors<span class="op">(</span>hydra_metalink_t <span class="op">*</span>document<span class="op">,</span>
+                                          <span class="dt">size_t</span> file_index<span class="op">,</span>
+                                          hydra_metalink_url_array_t <span class="op">*</span>out<span class="op">);</span></code></pre>
+<p>Lists the mirrors of one file, best first. Mirrors that hydra cannot use, such as <code>rsync://</code>, are left out. <code>HYDRA_ERR_NOT_FOUND</code> when <code>file_index</code> is too large. Free the result with <code>hydra_metalink_url_array_free</code>.</p>
+<h3 id="hydra_metalink_url_array_free">hydra_metalink_url_array_free</h3>
+<pre class="sourceCode c"><code class="sourceCode c"><span class="dt">void</span> hydra_metalink_url_array_free<span class="op">(</span>hydra_metalink_url_array_t <span class="op">*</span>a<span class="op">);</span></code></pre>
+<p>Frees the array with its strings and clears the struct. NULL is allowed.</p>
+<h2 id="structs-you-fill-in">Structs you fill in</h2>
+<h3 id="hydra_engine_config_t">hydra_engine_config_t</h3>
+<p>Start with <code>HYDRA_ENGINE_CONFIG_INIT</code>. In the number fields up to <code>event_queue_capacity</code>, 0 also means the default. Values above the maximum are lowered to it.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>size</code></td>
+<td><code>uint32_t</code></td>
+<td>set</td>
+<td>Set by the init call.</td>
+</tr>
+<tr>
+<td><code>version</code></td>
+<td><code>uint32_t</code></td>
+<td>set</td>
+<td>Set by the init call.</td>
+</tr>
+<tr>
+<td><code>max_jobs</code></td>
+<td><code>uint32_t</code></td>
+<td>4</td>
+<td>Jobs that run at the same time. At most 4096.</td>
+</tr>
+<tr>
+<td><code>max_connections</code></td>
+<td><code>uint32_t</code></td>
+<td>8</td>
+<td>Most connections for one job. At most 64.</td>
+</tr>
+<tr>
+<td><code>max_retries</code></td>
+<td><code>uint32_t</code></td>
+<td>3</td>
+<td>Tries after the first one. At most 64.</td>
+</tr>
+<tr>
+<td><code>progress_interval_ms</code></td>
+<td><code>uint32_t</code></td>
+<td>250</td>
+<td>Time between two progress events of a job. At least 10.</td>
+</tr>
+<tr>
+<td><code>event_queue_capacity</code></td>
+<td><code>uint32_t</code></td>
+<td>1024</td>
+<td>Events that can wait in the queue, 8 to 1048576. Progress does not count.</td>
+</tr>
+<tr>
+<td><code>worker_threads</code></td>
+<td><code>uint32_t</code></td>
+<td>0</td>
+<td>Threads of the engine. 0 means one for each CPU core. At most 1024.</td>
+</tr>
+<tr>
+<td><code>max_bytes_per_second</code></td>
+<td><code>uint64_t</code></td>
+<td>0</td>
+<td>Speed limit for all jobs together. 0 means none.</td>
+</tr>
+<tr>
+<td><code>adaptive_concurrency</code></td>
+<td><code>uint8_t</code></td>
+<td>1</td>
+<td>No effect on a job made with <code>HYDRA_JOB_CONFIG_INIT</code>. Use <code>adaptive</code> in the job config.</td>
+</tr>
+<tr>
+<td><code>range_stealing</code></td>
+<td><code>uint8_t</code></td>
+<td>1</td>
+<td>1 lets a fast connection take over part of a slow connection’s range.</td>
+</tr>
+<tr>
+<td><code>allow_insecure_tls</code></td>
+<td><code>uint8_t</code></td>
+<td>0</td>
+<td>1 turns off the certificate check. Only for tests.</td>
+</tr>
+<tr>
+<td><code>reserved0</code></td>
+<td><code>uint8_t</code></td>
+<td>0</td>
+<td>Leave at 0.</td>
+</tr>
+<tr>
+<td><code>network_policy</code></td>
+<td><code>uint32_t</code></td>
+<td><code>HYDRA_NETWORK_ANY</code></td>
+<td>A <a href="#hydra_network_policy_t">network policy</a>.</td>
+</tr>
+<tr>
+<td><code>power_mode</code></td>
+<td><code>uint32_t</code></td>
+<td><code>HYDRA_POWER_NORMAL</code></td>
+<td>A <a href="#hydra_power_mode_t">power mode</a>.</td>
+</tr>
+<tr>
+<td><code>state_path</code></td>
+<td><code>const char *</code></td>
+<td>NULL</td>
+<td>File for saved jobs. NULL means nothing is saved. Missing folders are created.</td>
+</tr>
+<tr>
+<td><code>user_agent</code></td>
+<td><code>const char *</code></td>
+<td>NULL</td>
+<td>HTTP <code>User-Agent</code>. NULL means <code>hydra/</code> and the version of the engine.</td>
+</tr>
+<tr>
+<td><code>reserved[32]</code></td>
+<td><code>uint8_t</code></td>
+<td>0</td>
+<td>Leave at 0.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hydra_job_config_t">hydra_job_config_t</h3>
+<p>Start with <code>HYDRA_JOB_CONFIG_INIT</code>. You must set <code>urls</code>, <code>url_count</code> and <code>output_path</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>size</code></td>
+<td><code>uint32_t</code></td>
+<td>set</td>
+<td>Set by the init call.</td>
+</tr>
+<tr>
+<td><code>version</code></td>
+<td><code>uint32_t</code></td>
+<td>set</td>
+<td>Set by the init call.</td>
+</tr>
+<tr>
+<td><code>urls</code></td>
+<td><code>const char *const *</code></td>
+<td>NULL</td>
+<td>URLs of the same file. <code>http</code>, <code>https</code> or <code>ftp</code>.</td>
+</tr>
+<tr>
+<td><code>url_count</code></td>
+<td><code>size_t</code></td>
+<td>0</td>
+<td>Number of URLs, 1 to 256.</td>
+</tr>
+<tr>
+<td><code>output_path</code></td>
+<td><code>const char *</code></td>
+<td>NULL</td>
+<td>File to write. The folder must exist. A file that exists is overwritten.</td>
+</tr>
+<tr>
+<td><code>headers</code></td>
+<td><code>const hydra_header_t *</code></td>
+<td>NULL</td>
+<td>Extra request headers.</td>
+</tr>
+<tr>
+<td><code>header_count</code></td>
+<td><code>size_t</code></td>
+<td>0</td>
+<td>Number of headers, at most 512.</td>
+</tr>
+<tr>
+<td><code>username</code></td>
+<td><code>const char *</code></td>
+<td>NULL</td>
+<td>Login name. Wins over a login in the URL.</td>
+</tr>
+<tr>
+<td><code>password</code></td>
+<td><code>const char *</code></td>
+<td>NULL</td>
+<td>Login password.</td>
+</tr>
+<tr>
+<td><code>proxy</code></td>
+<td><code>const hydra_proxy_config_t *</code></td>
+<td>NULL</td>
+<td>Proxy for this job, or NULL for none.</td>
+</tr>
+<tr>
+<td><code>checksum</code></td>
+<td><code>hydra_checksum_t</code></td>
+<td>none</td>
+<td>Expected digest. No check by default.</td>
+</tr>
+<tr>
+<td><code>max_connections</code></td>
+<td><code>uint32_t</code></td>
+<td>0</td>
+<td>0 means the engine’s number. It cannot go above that number.</td>
+</tr>
+<tr>
+<td><code>max_retries</code></td>
+<td><code>uint32_t</code></td>
+<td>0</td>
+<td>0 means the engine’s number. At most 64.</td>
+</tr>
+<tr>
+<td><code>priority</code></td>
+<td><code>uint32_t</code></td>
+<td><code>HYDRA_PRIORITY_NORMAL</code></td>
+<td>A <a href="#hydra_priority_t">priority</a> in the queue.</td>
+</tr>
+<tr>
+<td><code>reserved0</code></td>
+<td><code>uint32_t</code></td>
+<td>0</td>
+<td>Leave at 0.</td>
+</tr>
+<tr>
+<td><code>max_bytes_per_second</code></td>
+<td><code>uint64_t</code></td>
+<td>0</td>
+<td>Speed limit of this job. 0 means none.</td>
+</tr>
+<tr>
+<td><code>resume</code></td>
+<td><code>uint8_t</code></td>
+<td>1</td>
+<td>1 continues from the ranges that the engine recorded. 0 always starts from zero.</td>
+</tr>
+<tr>
+<td><code>adaptive</code></td>
+<td><code>uint8_t</code></td>
+<td>1</td>
+<td>1 starts with one connection and adds more while they help. 0 opens all at once.</td>
+</tr>
+<tr>
+<td><code>auto_start</code></td>
+<td><code>uint8_t</code></td>
+<td>0</td>
+<td>1 starts the job when it is created.</td>
+</tr>
+<tr>
+<td><code>reserved1</code></td>
+<td><code>uint8_t</code></td>
+<td>0</td>
+<td>Leave at 0.</td>
+</tr>
+<tr>
+<td><code>reserved[32]</code></td>
+<td><code>uint8_t</code></td>
+<td>0</td>
+<td>Leave at 0.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hydra_header_t">hydra_header_t</h3>
+<p>One request header.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td><code>const char *</code></td>
+<td>Name without the colon. No spaces.</td>
+</tr>
+<tr>
+<td><code>value</code></td>
+<td><code>const char *</code></td>
+<td>Value. No line breaks.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hydra_proxy_config_t">hydra_proxy_config_t</h3>
+<p>Set the whole struct to zero, then fill in the fields.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>kind</code></td>
+<td><code>uint32_t</code></td>
+<td>A <a href="#hydra_proxy_type_t">proxy type</a>.</td>
+</tr>
+<tr>
+<td><code>port</code></td>
+<td><code>uint16_t</code></td>
+<td>Port. Not 0.</td>
+</tr>
+<tr>
+<td><code>reserved[2]</code></td>
+<td><code>uint8_t</code></td>
+<td>Leave at 0.</td>
+</tr>
+<tr>
+<td><code>host</code></td>
+<td><code>const char *</code></td>
+<td>Host name or IP address.</td>
+</tr>
+<tr>
+<td><code>username</code></td>
+<td><code>const char *</code></td>
+<td>Login name, or NULL.</td>
+</tr>
+<tr>
+<td><code>password</code></td>
+<td><code>const char *</code></td>
+<td>Password, or NULL.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hydra_checksum_t">hydra_checksum_t</h3>
+<p>The expected digest, as bytes.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>algorithm</code></td>
+<td><code>uint32_t</code></td>
+<td>A <a href="#hydra_checksum_algorithm_t">checksum algorithm</a>.</td>
+</tr>
+<tr>
+<td><code>reserved</code></td>
+<td><code>uint32_t</code></td>
+<td>Leave at 0.</td>
+</tr>
+<tr>
+<td><code>digest</code></td>
+<td><code>const uint8_t *</code></td>
+<td>The bytes of the digest, not hex text.</td>
+</tr>
+<tr>
+<td><code>digest_len</code></td>
+<td><code>size_t</code></td>
+<td>Number of bytes. Must be the length of the algorithm.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hydra_runtime_policy_t">hydra_runtime_policy_t</h3>
+<p>What the device allows now. Start with <code>hydra_runtime_policy_init</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>network_policy</code></td>
+<td><code>uint32_t</code></td>
+<td><code>HYDRA_NETWORK_ANY</code></td>
+<td>A <a href="#hydra_network_policy_t">network policy</a>.</td>
+</tr>
+<tr>
+<td><code>power_mode</code></td>
+<td><code>uint32_t</code></td>
+<td><code>HYDRA_POWER_NORMAL</code></td>
+<td>A <a href="#hydra_power_mode_t">power mode</a>.</td>
+</tr>
+<tr>
+<td><code>allow_cellular</code></td>
+<td><code>uint8_t</code></td>
+<td>1</td>
+<td>Stored, but no effect in version 1.0.0.</td>
+</tr>
+<tr>
+<td><code>allow_metered</code></td>
+<td><code>uint8_t</code></td>
+<td>1</td>
+<td>0 together with <code>HYDRA_NETWORK_UNMETERED</code> makes new jobs fail.</td>
+</tr>
+<tr>
+<td><code>pause_on_low_battery</code></td>
+<td><code>uint8_t</code></td>
+<td>0</td>
+<td>Stored, but no effect in version 1.0.0.</td>
+</tr>
+<tr>
+<td><code>pause_when_backgrounded</code></td>
+<td><code>uint8_t</code></td>
+<td>0</td>
+<td>Stored, but no effect in version 1.0.0.</td>
+</tr>
+<tr>
+<td><code>reserved[4]</code></td>
+<td><code>uint8_t</code></td>
+<td>0</td>
+<td>Leave at 0.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="structs-hydra-fills-in">Structs hydra fills in</h2>
+<h3 id="hydra_event_t">hydra_event_t</h3>
+<p>A plain copy. Nothing to free.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>kind</code></td>
+<td><code>hydra_event_type_t</code></td>
+<td>The <a href="#hydra_event_type_t">event type</a>.</td>
+</tr>
+<tr>
+<td><code>state</code></td>
+<td><code>hydra_job_state_t</code></td>
+<td>The <a href="#hydra_job_state_t">state</a> of the job when the event was made.</td>
+</tr>
+<tr>
+<td><code>job_id</code></td>
+<td><code>hydra_job_id_t</code></td>
+<td>The job, or 0 for <code>HYDRA_EVENT_ENGINE_SHUTDOWN</code>.</td>
+</tr>
+<tr>
+<td><code>progress</code></td>
+<td><code>hydra_progress_t</code></td>
+<td>The <a href="#hydra_progress_t">progress</a> at that time. In every event.</td>
+</tr>
+<tr>
+<td><code>error</code></td>
+<td><code>hydra_error_code_t</code></td>
+<td>The code, in FAILED and RETRYING. Otherwise <code>HYDRA_OK</code>.</td>
+</tr>
+<tr>
+<td><code>http_status</code></td>
+<td><code>int32_t</code></td>
+<td>HTTP status of the failure, or 0.</td>
+</tr>
+<tr>
+<td><code>os_error</code></td>
+<td><code>int32_t</code></td>
+<td>System error (<code>errno</code> or <code>GetLastError</code>), or 0.</td>
+</tr>
+<tr>
+<td><code>reserved</code></td>
+<td><code>uint32_t</code></td>
+<td>Ignore it.</td>
+</tr>
+<tr>
+<td><code>timestamp_ms</code></td>
+<td><code>uint64_t</code></td>
+<td>Milliseconds since 1970.</td>
+</tr>
+<tr>
+<td><code>dropped_events</code></td>
+<td><code>uint64_t</code></td>
+<td>Events dropped since the engine started.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hydra_progress_t">hydra_progress_t</h3>
+<p>A plain copy. Nothing to free.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>bytes_downloaded</code></td>
+<td><code>uint64_t</code></td>
+<td>Bytes in the file, with those from earlier runs.</td>
+</tr>
+<tr>
+<td><code>total_bytes</code></td>
+<td><code>uint64_t</code></td>
+<td>Size of the file, or 0 when unknown.</td>
+</tr>
+<tr>
+<td><code>bytes_per_second</code></td>
+<td><code>uint64_t</code></td>
+<td>Current speed, smoothed.</td>
+</tr>
+<tr>
+<td><code>average_bytes_per_second</code></td>
+<td><code>uint64_t</code></td>
+<td>Average speed since the last start.</td>
+</tr>
+<tr>
+<td><code>eta_seconds</code></td>
+<td><code>uint64_t</code></td>
+<td>Seconds left, or 0 when unknown.</td>
+</tr>
+<tr>
+<td><code>active_connections</code></td>
+<td><code>uint32_t</code></td>
+<td>Connections in use.</td>
+</tr>
+<tr>
+<td><code>active_sources</code></td>
+<td><code>uint32_t</code></td>
+<td>Mirrors in use.</td>
+</tr>
+<tr>
+<td><code>completed_ranges</code></td>
+<td><code>uint32_t</code></td>
+<td>Separate finished parts of the file. It goes down when parts join.</td>
+</tr>
+<tr>
+<td><code>total_ranges</code></td>
+<td><code>uint32_t</code></td>
+<td>Finished parts plus those in progress.</td>
+</tr>
+<tr>
+<td><code>retry_count</code></td>
+<td><code>uint64_t</code></td>
+<td>Extra range requests.</td>
+</tr>
+<tr>
+<td><code>stall_count</code></td>
+<td><code>uint64_t</code></td>
+<td>Ranges taken back from a connection that failed or stopped.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hydra_job_snapshot_t">hydra_job_snapshot_t</h3>
+<p>Free it with <code>hydra_job_snapshot_free</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td><code>hydra_job_id_t</code></td>
+<td>The job.</td>
+</tr>
+<tr>
+<td><code>state</code></td>
+<td><code>hydra_job_state_t</code></td>
+<td>The <a href="#hydra_job_state_t">state</a>.</td>
+</tr>
+<tr>
+<td><code>error_code</code></td>
+<td><code>hydra_error_code_t</code></td>
+<td>Why the job failed, or <code>HYDRA_OK</code>.</td>
+</tr>
+<tr>
+<td><code>progress</code></td>
+<td><code>hydra_progress_t</code></td>
+<td>The <a href="#hydra_progress_t">progress</a>.</td>
+</tr>
+<tr>
+<td><code>url</code></td>
+<td><code>hydra_string_t</code></td>
+<td>The URL in use, after redirects. The first URL before that.</td>
+</tr>
+<tr>
+<td><code>output_path</code></td>
+<td><code>hydra_string_t</code></td>
+<td>The file.</td>
+</tr>
+<tr>
+<td><code>file_name</code></td>
+<td><code>hydra_string_t</code></td>
+<td>Name from the server or the URL. Empty before RESOLVED.</td>
+</tr>
+<tr>
+<td><code>error_message</code></td>
+<td><code>hydra_string_t</code></td>
+<td>Why the job failed, as text. Empty when it did not.</td>
+</tr>
+<tr>
+<td><code>created_at_ms</code></td>
+<td><code>uint64_t</code></td>
+<td>Milliseconds since 1970.</td>
+</tr>
+<tr>
+<td><code>started_at_ms</code></td>
+<td><code>uint64_t</code></td>
+<td>Last start, or 0.</td>
+</tr>
+<tr>
+<td><code>finished_at_ms</code></td>
+<td><code>uint64_t</code></td>
+<td>When it completed, failed or was cancelled, or 0.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hydra_error_t">hydra_error_t</h3>
+<p>Free it with <code>hydra_error_free</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>code</code></td>
+<td><code>hydra_error_code_t</code></td>
+<td>The <a href="#hydra_error_code_t">error code</a>.</td>
+</tr>
+<tr>
+<td><code>os_error</code></td>
+<td><code>int32_t</code></td>
+<td>System error, or 0.</td>
+</tr>
+<tr>
+<td><code>http_status</code></td>
+<td><code>int32_t</code></td>
+<td>HTTP status, or 0.</td>
+</tr>
+<tr>
+<td><code>message</code></td>
+<td><code>hydra_string_t</code></td>
+<td>Text for people.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hydra_metrics_t">hydra_metrics_t</h3>
+<p>Counters since the engine was created. Nothing to free.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>bytes_received</code></td>
+<td><code>uint64_t</code></td>
+<td>Bytes from the network.</td>
+</tr>
+<tr>
+<td><code>bytes_written</code></td>
+<td><code>uint64_t</code></td>
+<td>Bytes written to files.</td>
+</tr>
+<tr>
+<td><code>request_count</code></td>
+<td><code>uint64_t</code></td>
+<td>Range requests of finished transfers.</td>
+</tr>
+<tr>
+<td><code>retry_count</code></td>
+<td><code>uint64_t</code></td>
+<td>Job retries.</td>
+</tr>
+<tr>
+<td><code>error_count</code></td>
+<td><code>uint64_t</code></td>
+<td>Failed tries.</td>
+</tr>
+<tr>
+<td><code>stall_count</code></td>
+<td><code>uint64_t</code></td>
+<td>Ranges taken back from a connection that failed or stopped.</td>
+</tr>
+<tr>
+<td><code>jobs_created</code></td>
+<td><code>uint64_t</code></td>
+<td>Jobs created, without restored ones.</td>
+</tr>
+<tr>
+<td><code>jobs_completed</code></td>
+<td><code>uint64_t</code></td>
+<td>Jobs completed.</td>
+</tr>
+<tr>
+<td><code>jobs_failed</code></td>
+<td><code>uint64_t</code></td>
+<td>Jobs failed.</td>
+</tr>
+<tr>
+<td><code>events_dropped</code></td>
+<td><code>uint64_t</code></td>
+<td>Events dropped because the queue was full.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hydra_string_t">hydra_string_t</h3>
+<p>Text owned by hydra.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>data</code></td>
+<td><code>char *</code></td>
+<td>UTF-8 with a zero byte at the end. NULL when there is no value.</td>
+</tr>
+<tr>
+<td><code>len</code></td>
+<td><code>size_t</code></td>
+<td>Length in bytes without the zero byte.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hydra_job_id_array_t">hydra_job_id_array_t</h3>
+<p>From <code>hydra_engine_list_jobs</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>items</code></td>
+<td><code>hydra_job_id_t *</code></td>
+<td>The ids, or NULL when empty.</td>
+</tr>
+<tr>
+<td><code>len</code></td>
+<td><code>size_t</code></td>
+<td>Number of ids.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hydra_source_info_t">hydra_source_info_t</h3>
+<p><strong>Experimental.</strong> One mirror of a job.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td><code>hydra_source_id_t</code></td>
+<td>Position in the list, from 0.</td>
+</tr>
+<tr>
+<td><code>url</code></td>
+<td><code>hydra_string_t</code></td>
+<td>URL of the mirror.</td>
+</tr>
+<tr>
+<td><code>bytes_downloaded</code></td>
+<td><code>uint64_t</code></td>
+<td>Bytes from this mirror in this run.</td>
+</tr>
+<tr>
+<td><code>bytes_per_second</code></td>
+<td><code>uint64_t</code></td>
+<td>Current speed.</td>
+</tr>
+<tr>
+<td><code>latency_us</code></td>
+<td><code>uint64_t</code></td>
+<td>Always 0 in version 1.0.0.</td>
+</tr>
+<tr>
+<td><code>active_connections</code></td>
+<td><code>uint32_t</code></td>
+<td>Connections to this mirror.</td>
+</tr>
+<tr>
+<td><code>error_count</code></td>
+<td><code>uint32_t</code></td>
+<td>Always 0 in version 1.0.0.</td>
+</tr>
+<tr>
+<td><code>active</code></td>
+<td><code>uint8_t</code></td>
+<td>1 when it has a connection.</td>
+</tr>
+<tr>
+<td><code>reserved[7]</code></td>
+<td><code>uint8_t</code></td>
+<td>Ignore it.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hydra_source_array_t">hydra_source_array_t</h3>
+<p><strong>Experimental.</strong> From <code>hydra_job_get_sources</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>items</code></td>
+<td><code>hydra_source_info_t *</code></td>
+<td>The mirrors, or NULL when empty.</td>
+</tr>
+<tr>
+<td><code>len</code></td>
+<td><code>size_t</code></td>
+<td>Number of mirrors.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hydra_metalink_file_t">hydra_metalink_file_t</h3>
+<p>One file in a Metalink document.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td><code>hydra_string_t</code></td>
+<td>Relative name. NULL when the name is not safe to use.</td>
+</tr>
+<tr>
+<td><code>digest</code></td>
+<td><code>hydra_string_t</code></td>
+<td>Strongest digest, as <code>algorithm:hex</code>, or NULL.</td>
+</tr>
+<tr>
+<td><code>version</code></td>
+<td><code>hydra_string_t</code></td>
+<td>Version text, or NULL.</td>
+</tr>
+<tr>
+<td><code>size</code></td>
+<td><code>uint64_t</code></td>
+<td>Size in bytes, or 0 when not given.</td>
+</tr>
+<tr>
+<td><code>piece_length</code></td>
+<td><code>uint64_t</code></td>
+<td>Bytes in one piece, or 0.</td>
+</tr>
+<tr>
+<td><code>piece_count</code></td>
+<td><code>size_t</code></td>
+<td>Number of piece digests.</td>
+</tr>
+<tr>
+<td><code>mirror_count</code></td>
+<td><code>size_t</code></td>
+<td>All mirrors in the document.</td>
+</tr>
+<tr>
+<td><code>fetchable_count</code></td>
+<td><code>size_t</code></td>
+<td>Mirrors that hydra can use.</td>
+</tr>
+<tr>
+<td><code>max_connections</code></td>
+<td><code>uint32_t</code></td>
+<td>Connection limit for each mirror, or 0.</td>
+</tr>
+<tr>
+<td><code>pieces_tile</code></td>
+<td><code>uint8_t</code></td>
+<td>1 when the pieces match the size. Otherwise they are not used.</td>
+</tr>
+<tr>
+<td><code>signed_</code></td>
+<td><code>uint8_t</code></td>
+<td>1 when the document has a signature. Hydra does not check it.</td>
+</tr>
+<tr>
+<td><code>name_usable</code></td>
+<td><code>uint8_t</code></td>
+<td>1 when <code>name</code> can be used.</td>
+</tr>
+<tr>
+<td><code>reserved[5]</code></td>
+<td><code>uint8_t</code></td>
+<td>Ignore it.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hydra_metalink_file_array_t">hydra_metalink_file_array_t</h3>
+<p>From <code>hydra_metalink_files</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>items</code></td>
+<td><code>hydra_metalink_file_t *</code></td>
+<td>The files, or NULL when empty.</td>
+</tr>
+<tr>
+<td><code>len</code></td>
+<td><code>size_t</code></td>
+<td>Number of files.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hydra_metalink_url_t">hydra_metalink_url_t</h3>
+<p>One mirror in a Metalink document.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>url</code></td>
+<td><code>hydra_string_t</code></td>
+<td>URL.</td>
+</tr>
+<tr>
+<td><code>location</code></td>
+<td><code>hydra_string_t</code></td>
+<td>Country code in lowercase, or NULL.</td>
+</tr>
+<tr>
+<td><code>protocol</code></td>
+<td><code>hydra_string_t</code></td>
+<td><code>http</code>, <code>https</code> or <code>ftp</code>.</td>
+</tr>
+<tr>
+<td><code>priority</code></td>
+<td><code>uint32_t</code></td>
+<td>1 is the best.</td>
+</tr>
+<tr>
+<td><code>max_connections</code></td>
+<td><code>uint32_t</code></td>
+<td>Connection limit of this mirror, or 0.</td>
+</tr>
+<tr>
+<td><code>fetchable</code></td>
+<td><code>uint8_t</code></td>
+<td>Always 1, because other mirrors are left out.</td>
+</tr>
+<tr>
+<td><code>reserved[7]</code></td>
+<td><code>uint8_t</code></td>
+<td>Ignore it.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hydra_metalink_url_array_t">hydra_metalink_url_array_t</h3>
+<p>From <code>hydra_metalink_mirrors</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>items</code></td>
+<td><code>hydra_metalink_url_t *</code></td>
+<td>The mirrors, or NULL when empty.</td>
+</tr>
+<tr>
+<td><code>len</code></td>
+<td><code>size_t</code></td>
+<td>Number of mirrors.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="handles-ids-and-callback-types">Handles, ids and callback types</h2>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>hydra_engine_t</code></td>
+<td>The engine. You only hold a pointer to it.</td>
+</tr>
+<tr>
+<td><code>hydra_metalink_t</code></td>
+<td>A Metalink document. You only hold a pointer to it. It does not change, so many threads can read it.</td>
+</tr>
+<tr>
+<td><code>hydra_job_id_t</code></td>
+<td><code>uint64_t</code>. Never 0. It stays the same after a restore.</td>
+</tr>
+<tr>
+<td><code>hydra_source_id_t</code></td>
+<td><code>uint64_t</code>.</td>
+</tr>
+<tr>
+<td><code>hydra_event_callback</code></td>
+<td><code>void (*)(const hydra_event_t *event, void *user_data)</code></td>
+</tr>
+<tr>
+<td><code>hydra_log_callback</code></td>
+<td><code>void (*)(uint32_t level, const char *message, void *user_data)</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="enums">Enums</h2>
+<p>Every value is a <code>uint32_t</code>. In C11 and C17 the type name is <code>uint32_t</code> itself. In C++ and C23 it is a real enum with that size.</p>
+<h3 id="hydra_error_code_t">hydra_error_code_t</h3>
+<p><a href="usage.html#every-code">Every code</a> has the causes, and says if a retry helps.</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Value</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HYDRA_OK</code></td>
+<td>0</td>
+<td>Success.</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_INVALID_ARGUMENT</code></td>
+<td>1</td>
+<td>A bad argument.</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_INVALID_URL</code></td>
+<td>2</td>
+<td>A URL that cannot be used.</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_INVALID_STATE</code></td>
+<td>3</td>
+<td>Wrong state for this call.</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_UNSUPPORTED</code></td>
+<td>4</td>
+<td>Not supported.</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_AGAIN</code></td>
+<td>5</td>
+<td>No event now. Not a failure.</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_NETWORK</code></td>
+<td>6</td>
+<td>HTTP error from the server.</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_CONNECTION</code></td>
+<td>7</td>
+<td>Connection refused or lost.</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_TIMEOUT</code></td>
+<td>8</td>
+<td>Time ran out.</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_PROTOCOL</code></td>
+<td>9</td>
+<td>Wrong answer, or TLS failure.</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_IO</code></td>
+<td>10</td>
+<td>File error.</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_PERMISSION</code></td>
+<td>11</td>
+<td>No permission for the file.</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_NO_SPACE</code></td>
+<td>12</td>
+<td>Disk full.</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_CHECKSUM</code></td>
+<td>13</td>
+<td>Digest does not match.</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_VERIFICATION</code></td>
+<td>14</td>
+<td>The file could not be checked.</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_CANCELLED</code></td>
+<td>15</td>
+<td>Stopped by you.</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_NOT_FOUND</code></td>
+<td>16</td>
+<td>Job, file or folder not found.</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_ALREADY_EXISTS</code></td>
+<td>17</td>
+<td>File exists.</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_RESOURCE_LIMIT</code></td>
+<td>18</td>
+<td>The policy does not allow it.</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_SHUTDOWN</code></td>
+<td>19</td>
+<td>The engine was shut down.</td>
+</tr>
+<tr>
+<td><code>HYDRA_ERR_INTERNAL</code></td>
+<td>20</td>
+<td>A bug in hydra.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hydra_job_state_t">hydra_job_state_t</h3>
+<p><a href="usage.html#job-life-cycle">Job life cycle</a> has the details.</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Value</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HYDRA_JOB_CREATED</code></td>
+<td>0</td>
+<td>Not started.</td>
+</tr>
+<tr>
+<td><code>HYDRA_JOB_QUEUED</code></td>
+<td>1</td>
+<td>Waits for a slot.</td>
+</tr>
+<tr>
+<td><code>HYDRA_JOB_RESOLVING</code></td>
+<td>2</td>
+<td>Asks the sources.</td>
+</tr>
+<tr>
+<td><code>HYDRA_JOB_DOWNLOADING</code></td>
+<td>3</td>
+<td>Moves bytes.</td>
+</tr>
+<tr>
+<td><code>HYDRA_JOB_PAUSED</code></td>
+<td>4</td>
+<td>Stopped, can continue.</td>
+</tr>
+<tr>
+<td><code>HYDRA_JOB_VERIFYING</code></td>
+<td>5</td>
+<td>Checks the digest.</td>
+</tr>
+<tr>
+<td><code>HYDRA_JOB_COMPLETED</code></td>
+<td>6</td>
+<td>Done.</td>
+</tr>
+<tr>
+<td><code>HYDRA_JOB_FAILED</code></td>
+<td>7</td>
+<td>Stopped by an error.</td>
+</tr>
+<tr>
+<td><code>HYDRA_JOB_CANCELLED</code></td>
+<td>8</td>
+<td>Stopped by you.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hydra_event_type_t">hydra_event_type_t</h3>
+<p><a href="usage.html#events">Events</a> has the order and what to read.</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Value</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HYDRA_EVENT_JOB_CREATED</code></td>
+<td>0</td>
+<td>Job made.</td>
+</tr>
+<tr>
+<td><code>HYDRA_EVENT_JOB_QUEUED</code></td>
+<td>1</td>
+<td>Waits for a slot.</td>
+</tr>
+<tr>
+<td><code>HYDRA_EVENT_JOB_STARTED</code></td>
+<td>2</td>
+<td>Got a slot.</td>
+</tr>
+<tr>
+<td><code>HYDRA_EVENT_RESOLVED</code></td>
+<td>3</td>
+<td>Size is known.</td>
+</tr>
+<tr>
+<td><code>HYDRA_EVENT_PROGRESS</code></td>
+<td>4</td>
+<td>Progress.</td>
+</tr>
+<tr>
+<td><code>HYDRA_EVENT_PAUSED</code></td>
+<td>5</td>
+<td>Paused.</td>
+</tr>
+<tr>
+<td><code>HYDRA_EVENT_RESUMED</code></td>
+<td>6</td>
+<td>Resume accepted.</td>
+</tr>
+<tr>
+<td><code>HYDRA_EVENT_RETRYING</code></td>
+<td>7</td>
+<td>A try failed, another follows.</td>
+</tr>
+<tr>
+<td><code>HYDRA_EVENT_SOURCE_CHANGED</code></td>
+<td>8</td>
+<td>Not sent in version 1.0.0.</td>
+</tr>
+<tr>
+<td><code>HYDRA_EVENT_STALLED</code></td>
+<td>9</td>
+<td>Not sent in version 1.0.0.</td>
+</tr>
+<tr>
+<td><code>HYDRA_EVENT_VERIFYING</code></td>
+<td>10</td>
+<td>Hashing starts.</td>
+</tr>
+<tr>
+<td><code>HYDRA_EVENT_COMPLETED</code></td>
+<td>11</td>
+<td>Done.</td>
+</tr>
+<tr>
+<td><code>HYDRA_EVENT_FAILED</code></td>
+<td>12</td>
+<td>Failed.</td>
+</tr>
+<tr>
+<td><code>HYDRA_EVENT_CANCELLED</code></td>
+<td>13</td>
+<td>Cancelled.</td>
+</tr>
+<tr>
+<td><code>HYDRA_EVENT_ENGINE_SHUTDOWN</code></td>
+<td>14</td>
+<td>Engine stopped.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hydra_cancel_mode_t">hydra_cancel_mode_t</h3>
+<p>For <code>hydra_job_cancel</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Value</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HYDRA_CANCEL_KEEP_PARTIAL</code></td>
+<td>0</td>
+<td>Keep the file, so that a later start can continue.</td>
+</tr>
+<tr>
+<td><code>HYDRA_CANCEL_REMOVE_PARTIAL</code></td>
+<td>1</td>
+<td>Delete the file.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hydra_priority_t">hydra_priority_t</h3>
+<p>For <code>priority</code> in the job config.</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Value</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HYDRA_PRIORITY_LOW</code></td>
+<td>0</td>
+<td>Goes last.</td>
+</tr>
+<tr>
+<td><code>HYDRA_PRIORITY_NORMAL</code></td>
+<td>1</td>
+<td>Default.</td>
+</tr>
+<tr>
+<td><code>HYDRA_PRIORITY_HIGH</code></td>
+<td>2</td>
+<td>Goes first.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hydra_checksum_algorithm_t">hydra_checksum_algorithm_t</h3>
+<p>For <code>algorithm</code> in <code>hydra_checksum_t</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Value</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HYDRA_CHECKSUM_NONE</code></td>
+<td>0</td>
+<td>No check.</td>
+</tr>
+<tr>
+<td><code>HYDRA_CHECKSUM_MD5</code></td>
+<td>1</td>
+<td>16 bytes.</td>
+</tr>
+<tr>
+<td><code>HYDRA_CHECKSUM_SHA1</code></td>
+<td>2</td>
+<td>20 bytes.</td>
+</tr>
+<tr>
+<td><code>HYDRA_CHECKSUM_SHA256</code></td>
+<td>3</td>
+<td>32 bytes.</td>
+</tr>
+<tr>
+<td><code>HYDRA_CHECKSUM_SHA512</code></td>
+<td>4</td>
+<td>64 bytes.</td>
+</tr>
+<tr>
+<td><code>HYDRA_CHECKSUM_BLAKE3</code></td>
+<td>5</td>
+<td>32 bytes.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hydra_proxy_type_t">hydra_proxy_type_t</h3>
+<p>For <code>kind</code> in <code>hydra_proxy_config_t</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Value</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HYDRA_PROXY_NONE</code></td>
+<td>0</td>
+<td>No proxy.</td>
+</tr>
+<tr>
+<td><code>HYDRA_PROXY_HTTP</code></td>
+<td>1</td>
+<td>HTTP proxy. An <code>ftp://</code> job fails with <code>HYDRA_ERR_UNSUPPORTED</code>.</td>
+</tr>
+<tr>
+<td><code>HYDRA_PROXY_SOCKS4</code></td>
+<td>2</td>
+<td>SOCKS4. The URL must have an IPv4 address, not a host name.</td>
+</tr>
+<tr>
+<td><code>HYDRA_PROXY_SOCKS4A</code></td>
+<td>3</td>
+<td>SOCKS4a. The proxy looks up the host name.</td>
+</tr>
+<tr>
+<td><code>HYDRA_PROXY_SOCKS5</code></td>
+<td>4</td>
+<td>SOCKS5. The proxy looks up the host name.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hydra_network_policy_t">hydra_network_policy_t</h3>
+<p>For <code>network_policy</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Value</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HYDRA_NETWORK_ANY</code></td>
+<td>0</td>
+<td>Any network.</td>
+</tr>
+<tr>
+<td><code>HYDRA_NETWORK_UNMETERED</code></td>
+<td>1</td>
+<td>Jobs fail with <code>HYDRA_ERR_RESOURCE_LIMIT</code> while <code>allow_metered</code> is 0.</td>
+</tr>
+<tr>
+<td><code>HYDRA_NETWORK_WIFI_ONLY</code></td>
+<td>2</td>
+<td>No effect in version 1.0.0.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hydra_power_mode_t">hydra_power_mode_t</h3>
+<p>For <code>power_mode</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Value</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HYDRA_POWER_NORMAL</code></td>
+<td>0</td>
+<td>Full speed.</td>
+</tr>
+<tr>
+<td><code>HYDRA_POWER_BATTERY_SAVER</code></td>
+<td>1</td>
+<td>Half the connections. Progress at most once a second.</td>
+</tr>
+<tr>
+<td><code>HYDRA_POWER_RESTRICTED</code></td>
+<td>2</td>
+<td>One connection. Progress at most every 2 seconds.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hydra_log_level_t">hydra_log_level_t</h3>
+<p>For the log callback.</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Value</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HYDRA_LOG_ERROR</code></td>
+<td>0</td>
+<td>Errors.</td>
+</tr>
+<tr>
+<td><code>HYDRA_LOG_WARN</code></td>
+<td>1</td>
+<td>Warnings.</td>
+</tr>
+<tr>
+<td><code>HYDRA_LOG_INFO</code></td>
+<td>2</td>
+<td>Normal messages.</td>
+</tr>
+<tr>
+<td><code>HYDRA_LOG_DEBUG</code></td>
+<td>3</td>
+<td>Details.</td>
+</tr>
+<tr>
+<td><code>HYDRA_LOG_TRACE</code></td>
+<td>4</td>
+<td>Everything.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hydra_metalink_version_t">hydra_metalink_version_t</h3>
+<p>From <code>hydra_metalink_version</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Value</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HYDRA_METALINK_UNKNOWN</code></td>
+<td>0</td>
+<td>Not known.</td>
+</tr>
+<tr>
+<td><code>HYDRA_METALINK_V3</code></td>
+<td>3</td>
+<td>Metalink 3.0.</td>
+</tr>
+<tr>
+<td><code>HYDRA_METALINK_V4</code></td>
+<td>4</td>
+<td>Metalink 4, RFC 5854.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="constants-and-macros">Constants and macros</h2>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Value</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HYDRA_FFI_ABI_VERSION</code></td>
+<td>1</td>
+<td>ABI version of the header.</td>
+</tr>
+<tr>
+<td><code>HYDRA_FFI_VERSION</code></td>
+<td><code>"1.0.0"</code></td>
+<td>Library version that the header belongs to.</td>
+</tr>
+<tr>
+<td><code>HYDRA_FFI_VERSION_MAJOR</code>, <code>HYDRA_FFI_VERSION_MINOR</code>, <code>HYDRA_FFI_VERSION_PATCH</code></td>
+<td>1, 0, 0</td>
+<td>The same as numbers.</td>
+</tr>
+<tr>
+<td><code>HYDRA_FFI_VERSION_NUMBER</code></td>
+<td>1000000</td>
+<td>major × 1000000 + minor × 1000 + patch, for <code>#if</code>.</td>
+</tr>
+<tr>
+<td><code>HYDRA_ENGINE_CONFIG_VERSION</code>, <code>HYDRA_JOB_CONFIG_VERSION</code></td>
+<td>1</td>
+<td><code>version</code> of the config structs.</td>
+</tr>
+<tr>
+<td><code>HYDRA_WAIT_FOREVER</code></td>
+<td><code>UINT32_MAX</code></td>
+<td>No time limit in <code>hydra_event_wait</code>.</td>
+</tr>
+<tr>
+<td><code>HYDRA_ENGINE_CONFIG_INIT(c)</code>, <code>HYDRA_JOB_CONFIG_INIT(c)</code></td>
+<td></td>
+<td>Call the init function with the right size.</td>
+</tr>
+<tr>
+<td><code>HYDRA_SUCCEEDED(code)</code>, <code>HYDRA_FAILED(code)</code>, <code>HYDRA_IS_ERROR(code)</code></td>
+<td></td>
+<td><a href="#hydra_succeeded-hydra_failed-hydra_is_error">Test a code</a>.</td>
+</tr>
+<tr>
+<td><code>HYDRA_USE_SHARED</code></td>
+<td></td>
+<td>Define it before the include when you link to <code>hydra.dll</code>.</td>
+</tr>
+</tbody>
+</table>
+</main></div>
+</div>
+<footer>
+<p>Powered by <a href="https://sensifai.com">Sensifai</a></p>
+<ul>
+<li><a href="../manual.html">Manual</a></li>
+<li><a href="https://github.com/Sensifai-BV/hydra/releases">Releases</a></li>
+<li><a href="https://github.com/Sensifai-BV/hydra/issues">Report a bug</a></li>
+<li><a href="https://github.com/Sensifai-BV/hydra/blob/main/LICENSING.md">License</a></li>
+<li><a href="../privacy.html">Privacy</a></li>
+</ul>
+</footer>
+</body>
+</html>

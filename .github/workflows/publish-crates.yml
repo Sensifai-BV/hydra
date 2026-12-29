@@ -1,6 +1,6 @@
 name: Publish crates
 
-# The library and plugin authoring crates version and ship
+# The library crates version and ship
 # independently of the product release: they are published when their own
 # manifest version is bumped past what crates.io serves, not when a vX.Y.Z tag
 # is cut. Release tags —
@@ -12,11 +12,6 @@ on:
     paths:
       - "crates/hydra-core/Cargo.toml"
       - "crates/hydra-net/Cargo.toml"
-      - "crates/hydra-stream/Cargo.toml"
-      - "crates/hydra-plugin-api/Cargo.toml"
-      - "crates/hydra-plugin-sdk/Cargo.toml"
-      - "crates/hydra-plugin/Cargo.toml"
-      - "scripts/plugins/stage-crates.py"
       - "scripts/crates-io-index.sh"
       - ".github/workflows/publish-crates.yml"
   workflow_dispatch:
@@ -24,7 +19,7 @@ on:
 permissions:
   contents: read
 
-# Publishing is not reversible and hya-net / hya-stream wait on a freshly
+# Publishing is not reversible and hya-net waits on a freshly
 # indexed hya-core, so runs must not overlap.
 concurrency:
   group: publish-crates
@@ -49,7 +44,7 @@ jobs:
 
           PUBLISH=false
           PENDING=""
-          for crate in hya-core hya-net hya-stream hya-plugin-api hya-plugin-sdk hya-plugin; do
+          for crate in hya-core hya-net; do
             version=$(crate_version "$crate")
             latest=$(latest_indexed_version "$crate")
             if [ -z "$latest" ]; then
@@ -120,15 +115,11 @@ jobs:
             exit 1
           }
 
-          # Topological dependency order. Libraries and the plugin authoring
-          # tool go to crates.io; hya-cli / hya-gui / hya-host / hya-updater are
-          # `publish = false` and ship as release binaries instead:
-          # 1. hya-core (pure algorithmic foundation, no intra-workspace deps)
-          # 2. hya-net and hya-stream (both depend on hya-core only, so they
-          #    need hya-core indexed first; they are independent of each other)
+          # Dependency order: hya-net needs hya-core indexed first. hya-cli is
+          # `publish = false` and ships as release binaries instead.
           publish_crate hya-core
 
-          # hya-net and hya-stream depend on hya-core through a path-only
+          # hya-net depends on hya-core through a path-only
           # workspace dependency (intentional for local builds, see
           # pin_workspace_dependency_version's comment in
           # scripts/crates-io-index.sh) which `cargo publish` rejects for
@@ -137,13 +128,6 @@ jobs:
           # so every publish after the stamp needs --allow-dirty.
           pin_workspace_dependency_version hya-core
           publish_crate hya-net --allow-dirty
-          publish_crate hya-stream --allow-dirty
-
-          pin_workspace_dependency_version hya-net
-          python3 scripts/plugins/stage-crates.py
-          publish_crate hya-plugin-api --allow-dirty
-          publish_crate hya-plugin-sdk --allow-dirty
-          publish_crate hya-plugin --allow-dirty
 
       # rust-cache mistakes packaged source tests for build artifacts.
       - name: Remove temporary crate packages before cache cleanup

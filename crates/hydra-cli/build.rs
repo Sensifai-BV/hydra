@@ -11,7 +11,6 @@ fn main() {
         description: "Hydra command-line interface",
         original_filename: "hydra.exe",
         internal_name: "hydra",
-        icon: false,
         library: false,
     });
 }

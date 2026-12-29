@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Shared by the build.rs of every crate that ships a Windows binary: embeds a
-//! VERSIONINFO block (and optionally the application icon) so each file carries
-//! the product name and version SignPath Foundation restricts signing to.
+//! VERSIONINFO block so each file carries
+//! the product name and version.
 //! Included with `#[path]`, so it compiles into each build script.
 
 use std::path::PathBuf;
@@ -12,11 +12,10 @@ pub struct Resource {
     pub description: &'static str,
     pub original_filename: &'static str,
     pub internal_name: &'static str,
-    pub icon: bool,
     pub library: bool,
 }
 
-const PRODUCT_NAME: &str = "Hydra Download Manager";
+const PRODUCT_NAME: &str = "Hydra";
 
 pub fn embed(resource: &Resource) {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
@@ -40,31 +39,15 @@ pub fn embed(resource: &Resource) {
         nums.next().unwrap_or(0),
     );
 
-    let icon_line = if resource.icon {
-        let ico = manifest_dir
-            .join("../../scripts/windows/hydra.ico")
-            .canonicalize()
-            .expect("scripts/windows/hydra.ico not found");
-        println!("cargo:rerun-if-changed={}", ico.display());
-        // rc string literals treat backslash as an escape; a Windows-host path
-        // needs them doubled (the macOS/Linux cross-build path has none).
-        format!(
-            "1 ICON \"{}\"\n",
-            ico.to_string_lossy().replace('\\', "\\\\")
-        )
-    } else {
-        String::new()
-    };
-
     let Resource {
         description,
         original_filename,
         internal_name,
-        ..
+        library,
     } = resource;
-    let file_type = if resource.library { "2" } else { "1" };
+    let file_type = if *library { "2" } else { "1" };
     let rc = format!(
-        r#"{icon_line}1 VERSIONINFO
+        r#"1 VERSIONINFO
 FILEVERSION {maj},{min},{pat},0
 PRODUCTVERSION {maj},{min},{pat},0
 FILETYPE {file_type}
@@ -93,7 +76,7 @@ END
 
     let rc_path = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("hydra.rc");
     std::fs::write(&rc_path, rc).unwrap();
-    let compiled = if resource.library {
+    let compiled = if *library {
         embed_resource::compile_for_cdylib(&rc_path, embed_resource::NONE)
     } else {
         embed_resource::compile(&rc_path, embed_resource::NONE)

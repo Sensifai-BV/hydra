@@ -1,6 +1,6 @@
-//! wget and curl command-line compatibility.
+//! wget command-line compatibility, and choosing between it and curl's.
 //!
-//! # Why this is a layer and not just more flags
+//! # Why wget needs a layer
 //!
 //! wget and curl assign *incompatible* meanings to the same short flags. Of 19
 //! commonly-used short options, 15 conflict:
@@ -32,15 +32,13 @@
 //! The active dialect is chosen by, in order of precedence:
 //!
 //! 1. `--compat=wget|curl|native` on the command line;
-//! 2. the name the binary was invoked as — symlink or copy `hydra` to `wget` or
-//!    `curl` (or `hydra-wget` / `hydra-curl`) and it adopts that dialect, so
-//!    existing scripts work unchanged;
-//! 3. otherwise native, which is a superset using unambiguous long options and
-//!    the short flags both tools agree on.
+//! 2. the name the binary was invoked as: symlink or copy `hydra` to `wget`
+//!    (or `hydra-wget`) and it adopts that dialect;
+//! 3. otherwise curl's own command line, which is hydra's native one and is
+//!    implemented in [`crate::curl`].
 //!
-//! This module rewrites `argv` into canonical native long-form *before* the
-//! argument parser sees it, so there is exactly one parser and one set of
-//! semantics downstream.
+//! This module rewrites wget's `argv` into the engine's long options, so the
+//! engine has one parser and one set of semantics.
 //!
 //! # Unsupported flags are errors, not no-ops
 //!
@@ -116,21 +114,6 @@ fn parse_name(v: &str) -> Result<Personality, String> {
     }
 }
 
-/// Flags after which curl writes to a file rather than to stdout.
-const CURL_OUTPUT_FLAGS: &[&str] = &[
-    "--output",
-    "--stdout",
-    "--remote-name",
-    "--content-disposition",
-    "--spider",
-    "--json",
-    "--inspect",
-    "--list-streams",
-    "--preview",
-    "--help",
-    "--version",
-];
-
 /// A translation outcome for one input token.
 enum Map {
     /// Emit these canonical tokens.
@@ -145,16 +128,10 @@ enum Map {
 const WGET_SHORT_WITH_VALUE: &[char] = &[
     'O', 'o', 'a', 'e', 't', 'T', 'w', 'Q', 'P', 'l', 'A', 'R', 'D', 'I', 'X', 'B', 'U', 'i',
 ];
-/// Flags that take a value in curl's dialect (short forms).
-const CURL_SHORT_WITH_VALUE: &[char] = &[
-    'o', 'H', 'd', 'F', 'u', 'U', 'A', 'e', 'b', 'c', 'C', 'r', 'X', 'y', 'Y', 'z', 'K', 'E', 'T',
-    't', 'w', 'm', 'D', 'Q', 'P', 'x',
-];
-
-/// Rewrite `args` from `p`'s dialect into canonical native long options.
+/// Rewrite wget's `args` into the engine's long options.
 ///
 /// Returns the canonical argv (excluding argv0) plus notes to print at `-v`.
-pub fn canonicalize(p: Personality, args: &[String]) -> Result<(Vec<String>, Vec<String>), String> {
+pub fn canonicalize(args: &[String]) -> Result<(Vec<String>, Vec<String>), String> {
     let mut out: Vec<String> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     let mut it = args.iter().peekable();
@@ -182,16 +159,6 @@ pub fn canonicalize(p: Personality, args: &[String]) -> Result<(Vec<String>, Vec
             continue;
         }
 
-        // In native mode the canonical parser owns the namespace: pass everything
-        // through untouched. Translating here would mean every new native flag
-        // also needed an entry in the table below, and forgetting one would make
-        // the flag vanish with a confusing "not recognised" from this layer rather
-        // than from the parser that actually defines the options.
-        if p == Personality::Native {
-            out.push(raw.clone());
-            continue;
-        }
-
         // Long option, possibly --name=value.
         if let Some(body) = raw.strip_prefix("--") {
             let (name, inline) = match body.split_once('=') {
@@ -207,7 +174,7 @@ pub fn canonicalize(p: Personality, args: &[String]) -> Result<(Vec<String>, Vec
                     None => it.next().cloned(),
                 }
             };
-            match map_long(p, name, &mut take_value) {
+            match map_long(name, &mut take_value) {
                 Map::Emit(v) => push_canonical(&mut out, &mut emitted_bools, v),
                 Map::Inert(why) => notes.push(format!("--{name}: accepted, no effect ({why})")),
                 Map::Reject(msg) => return Err(msg),
@@ -218,7 +185,7 @@ pub fn canonicalize(p: Personality, args: &[String]) -> Result<(Vec<String>, Vec
         // wget has multi-character "short" options that are NOT clusters: -nv,
         // -nc, -nd, -nH, -np. Treating them as clusters would read -nc as
         // "-n -c" and silently enable resume, so they are matched first.
-        if p == Personality::Wget {
+        {
             match raw.as_str() {
                 "-nv" => {
                     out.push("--no-verbose".into());
@@ -247,12 +214,7 @@ pub fn canonicalize(p: Personality, args: &[String]) -> Result<(Vec<String>, Vec
             let mut idx = 0usize;
             while idx < chars.len() {
                 let ch = chars[idx];
-                let with_value = match p {
-                    Personality::Wget => WGET_SHORT_WITH_VALUE.contains(&ch),
-                    Personality::Curl => CURL_SHORT_WITH_VALUE.contains(&ch),
-                    // Native keeps its own set; handled by the parser directly.
-                    Personality::Native => false,
-                };
+                let with_value = WGET_SHORT_WITH_VALUE.contains(&ch);
                 // A value may be glued to the flag (-x4) or be the next argv item.
                 let glued: Option<String> = if with_value && idx + 1 < chars.len() {
                     Some(chars[idx + 1..].iter().collect())
@@ -270,7 +232,7 @@ pub fn canonicalize(p: Personality, args: &[String]) -> Result<(Vec<String>, Vec
                         None => it.next().cloned(),
                     }
                 };
-                match map_short(p, ch, &mut take_value) {
+                match map_short(ch, &mut take_value) {
                     Map::Emit(v) => push_canonical(&mut out, &mut emitted_bools, v),
                     Map::Inert(why) => notes.push(format!("-{ch}: accepted, no effect ({why})")),
                     Map::Reject(msg) => return Err(msg),
@@ -285,35 +247,7 @@ pub fn canonicalize(p: Personality, args: &[String]) -> Result<(Vec<String>, Vec
 
         out.push(raw.clone());
     }
-    // curl writes the body to stdout unless told where to put it; a `curl URL`
-    // that quietly wrote a file would surprise every pipeline built on it.
-    if p == Personality::Curl
-        && !seen_dashdash_output(&out)
-        && !out.iter().any(|t| CURL_OUTPUT_FLAGS.contains(&t.as_str()))
-        && out.iter().any(|t| !t.starts_with('-'))
-    {
-        out.push("--stdout".into());
-    }
     Ok((out, notes))
-}
-
-/// A subcommand word (`checksum`, `formats`, ...) is not a URL to stream.
-fn seen_dashdash_output(out: &[String]) -> bool {
-    out.iter().any(|t| {
-        matches!(
-            t.as_str(),
-            "interactive"
-                | "parity"
-                | "checksum"
-                | "metalink"
-                | "formats"
-                | "bench"
-                | "completions"
-                | "update"
-                | "compat-link"
-                | "install-completions"
-        )
-    })
 }
 
 /// Append canonical tokens, dropping a boolean flag already emitted.
@@ -356,18 +290,16 @@ macro_rules! bare {
     };
 }
 
-/// wget's `-t 0` means retry forever and curl's `--retry 0` means never;
-/// the native parser takes a count of at least one.
-fn tries_value(p: Personality, v: String) -> String {
-    match (p, v.trim()) {
-        (Personality::Wget, "0" | "inf") => u32::MAX.to_string(),
-        (Personality::Curl, "0") => "1".to_string(),
+/// wget's `-t 0` means retry forever; the engine takes a count of at least one.
+fn tries_value(v: String) -> String {
+    match v.trim() {
+        "0" | "inf" => u32::MAX.to_string(),
         _ => v,
     }
 }
 
-/// Long options, shared where the two tools agree.
-fn map_long(p: Personality, name: &str, take: &mut dyn FnMut(bool) -> Option<String>) -> Map {
+/// Long options, with the engine's own spellings accepted beside wget's.
+fn map_long(name: &str, take: &mut dyn FnMut(bool) -> Option<String>) -> Map {
     let need = |t: &mut dyn FnMut(bool) -> Option<String>, flag: &str| -> Result<String, Map> {
         t(true).ok_or_else(|| Map::Reject(format!("--{flag} requires a value")))
     };
@@ -413,16 +345,6 @@ fn map_long(p: Personality, name: &str, take: &mut dyn FnMut(bool) -> Option<Str
         "remote-name" => bare!("remote-name"),
         "remote-time" | "use-server-timestamps" => bare!("remote-time"),
         "checksum" => kv!("checksum", "checksum"),
-        // curl's `--json DATA` is a POST; wget has no `--json`, so there it is
-        // hydra's own machine-readable output.
-        "json" if p == Personality::Curl => {
-            let _ = take(true);
-            Map::Reject(
-                "--json: in curl this sends a JSON request body, and hydra only issues GET \
-                 and HEAD. For hydra's machine-readable result use --compat native --json."
-                    .into(),
-            )
-        }
         "json" => bare!("json"),
         "silent" => bare!("quiet"),
         "no-progress-meter" | "no-progress" => bare!("no-progress"),
@@ -456,7 +378,7 @@ fn map_long(p: Personality, name: &str, take: &mut dyn FnMut(bool) -> Option<Str
         "ipv4" | "inet4-only" => bare!("ipv4"),
         "ipv6" | "inet6-only" => bare!("ipv6"),
         "compat" => Map::Emit(vec![]),
-        "tries" | "retry" => Map::Emit(vec!["--tries".into(), tries_value(p, val!(name))]),
+        "tries" | "retry" => Map::Emit(vec!["--tries".into(), tries_value(val!(name))]),
         "retry-delay" | "waitretry" => {
             let _ = take(true);
             Map::Reject(format!(
@@ -565,14 +487,13 @@ fn map_long(p: Personality, name: &str, take: &mut dyn FnMut(bool) -> Option<Str
             Map::Reject(format!("--{name}: WARC archiving is not implemented."))
         }
         other => Map::Reject(format!(
-            "--{other}: not recognised in {} mode (try --help)",
-            p.name()
+            "--{other}: not recognised in wget mode (try --help)"
         )),
     }
 }
 
-/// Short options, which is where the dialects diverge.
-fn map_short(p: Personality, ch: char, take: &mut dyn FnMut(bool) -> Option<String>) -> Map {
+/// wget's short options.
+fn map_short(ch: char, take: &mut dyn FnMut(bool) -> Option<String>) -> Map {
     macro_rules! val {
         ($f:expr) => {
             match take(true) {
@@ -592,699 +513,158 @@ fn map_short(p: Personality, ch: char, take: &mut dyn FnMut(bool) -> Option<Stri
         _ => {}
     }
 
-    match p {
-        Personality::Wget => match ch {
-            'O' => {
-                let v = val!('O');
-                // wget -O- means stdout.
-                if v == "-" {
-                    bare!("stdout")
-                } else {
-                    Map::Emit(vec!["--output".into(), v])
-                }
+    match ch {
+        'O' => {
+            let v = val!('O');
+            // wget -O- means stdout.
+            if v == "-" {
+                bare!("stdout")
+            } else {
+                Map::Emit(vec!["--output".into(), v])
             }
-            'o' => kv!("logfile", 'o'),
-            'a' => kv!("logfile-append", 'a'),
-            'c' => bare!("continue"),
-            'q' => bare!("quiet"),
-            't' => Map::Emit(vec!["--tries".into(), tries_value(p, val!('t'))]),
-            'T' => kv!("timeout", 'T'),
-            'w' => kv!("wait", 'w'),
-            'U' => kv!("user-agent", 'U'),
-            'P' => kv!("output-dir", 'P'),
-            'N' => bare!("remote-time"),
-            'S' => bare!("server-response"),
-            'd' => Map::Emit(vec!["--verbose".into(), "--verbose".into()]),
-            'e' => {
-                let _ = val!('e');
-                Map::Inert("wgetrc commands are not interpreted")
-            }
-            'Q' => {
-                let _ = val!('Q');
-                Map::Reject("-Q (quota) is not implemented".into())
-            }
-            'b' => Map::Reject(
-                "-b (background) is not implemented; use your shell's job control".into(),
-            ),
-            'i' => kv!("input-file", 'i'),
-            'r' | 'm' | 'p' | 'k' | 'K' | 'l' | 'A' | 'R' | 'D' | 'I' | 'X' | 'H' | 'L' | 'F'
-            | 'B' | 'E' => Map::Reject(format!(
-                "-{ch}: hydra downloads named objects and does not crawl or rewrite HTML"
-            )),
-            'x' => Map::Inert("directory forcing is not applicable"),
-            other => Map::Reject(format!("-{other}: not a wget option hydra recognises")),
-        },
-        Personality::Curl => match ch {
-            'o' => {
-                let v = val!('o');
-                if v == "-" {
-                    bare!("stdout")
-                } else {
-                    Map::Emit(vec!["--output".into(), v])
-                }
-            }
-            'O' => bare!("remote-name"),
-            'C' => {
-                let v = val!('C');
-                if v == "-" {
-                    bare!("continue")
-                } else {
-                    Map::Emit(vec!["--continue".into(), "--start-pos".into(), v])
-                }
-            }
-            'H' => kv!("header", 'H'),
-            'A' => kv!("user-agent", 'A'),
-            'e' => Map::Emit(vec!["--header".into(), format!("Referer: {}", val!('e'))]),
-            's' => bare!("quiet"),
-            'S' => bare!("show-error"),
-            'f' => bare!("fail"),
-            'L' => bare!("location"),
-            'k' => bare!("insecure"),
-            'I' => bare!("spider"),
-            'J' => bare!("content-disposition"),
-            'R' => bare!("remote-time"),
-            'Z' => bare!("parallel"),
-            'r' => kv!("range", 'r'),
-            'm' => kv!("timeout", 'm'),
-            'x' => kv!("proxy", 'x'),
-            'w' => {
-                let _ = val!('w');
-                Map::Reject("-w/--write-out is not implemented; use --json".into())
-            }
-            '#' => bare!("show-progress"),
-            'X' => match val!('X').to_ascii_uppercase().as_str() {
-                "GET" => Map::Emit(vec![]),
-                "HEAD" => bare!("spider"),
-                other => Map::Reject(format!(
-                    "-X {other}: hydra is a downloader; it only issues GET and HEAD"
-                )),
-            },
-            'd' | 'F' | 'T' | 'G' => Map::Reject(format!(
-                "-{ch}: hydra is a downloader; it only issues GET and HEAD"
-            )),
-            'u' => kv!("user", 'u'),
-            'U' | 'n' | 'E' => {
-                let _ = take(matches!(ch, 'U' | 'E'));
-                Map::Reject(format!(
-                    "-{ch}: only HTTP Basic is implemented (-u user:pass); use --proxy \
-                     http://user:pass@host:port for a proxy login"
-                ))
-            }
-            'b' => kv!("cookie", 'b'),
-            'c' => kv!("cookie-jar", 'c'),
-            'j' => bare!("junk-session-cookies"),
-            'q' => Map::Inert("there is no .curlrc to disable"),
-            'N' => Map::Inert("output is not buffered in a way this would change"),
-            other => Map::Reject(format!("-{other}: not a curl option hydra recognises")),
-        },
-        // Native short flags are the parser's own; pass through untouched.
-        Personality::Native => Map::Emit(vec![format!("-{ch}")]),
+        }
+        'o' => kv!("logfile", 'o'),
+        'a' => kv!("logfile-append", 'a'),
+        'c' => bare!("continue"),
+        'q' => bare!("quiet"),
+        't' => Map::Emit(vec!["--tries".into(), tries_value(val!('t'))]),
+        'T' => kv!("timeout", 'T'),
+        'w' => kv!("wait", 'w'),
+        'U' => kv!("user-agent", 'U'),
+        'P' => kv!("output-dir", 'P'),
+        'N' => bare!("remote-time"),
+        'S' => bare!("server-response"),
+        'd' => Map::Emit(vec!["--verbose".into(), "--verbose".into()]),
+        'e' => {
+            let _ = val!('e');
+            Map::Inert("wgetrc commands are not interpreted")
+        }
+        'Q' => {
+            let _ = val!('Q');
+            Map::Reject("-Q (quota) is not implemented".into())
+        }
+        'b' => {
+            Map::Reject("-b (background) is not implemented; use your shell's job control".into())
+        }
+        'i' => kv!("input-file", 'i'),
+        'r' | 'm' | 'p' | 'k' | 'K' | 'l' | 'A' | 'R' | 'D' | 'I' | 'X' | 'H' | 'L' | 'F' | 'B'
+        | 'E' => Map::Reject(format!(
+            "-{ch}: hydra downloads named objects and does not crawl or rewrite HTML"
+        )),
+        'x' => Map::Inert("directory forcing is not applicable"),
+        other => Map::Reject(format!("-{other}: not a wget option hydra recognises")),
     }
-}
-
-/// Short flags whose meaning is identical in wget, curl, and native mode.
-///
-/// Documented so the help text can state the safe subset, and asserted by a test
-/// so the claim cannot drift away from `map_short`.
-#[cfg(test)]
-pub fn universally_safe_shorts() -> HashSet<char> {
-    ['v', 'V', 'h', '4', '6'].into_iter().collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    // Needed by the dialect-coverage tests below, which assert that translated
-    // arguments still go through the real argument parser.
     use clap::Parser as _;
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
     }
-    fn canon(p: Personality, args: &[&str]) -> Vec<String> {
-        canonicalize(p, &s(args)).expect("should canonicalize").0
+
+    fn canon(args: &[&str]) -> Vec<String> {
+        canonicalize(&s(args)).unwrap().0
     }
 
     #[test]
-    fn personality_comes_from_the_invoked_name() {
-        assert_eq!(detect("/usr/local/bin/hydra", &[]), Ok(Personality::Native));
-        assert_eq!(detect("/usr/local/bin/wget", &[]), Ok(Personality::Wget));
-        assert_eq!(detect("hydra-wget", &[]), Ok(Personality::Wget));
-        assert_eq!(detect("/opt/bin/curl", &[]), Ok(Personality::Curl));
-        assert_eq!(detect("hydra-curl.exe", &[]), Ok(Personality::Curl));
-    }
-
-    /// A repeated boolean flag is what the real tools do, so it cannot be an
-    /// error here. This came from a wrapper that prepends `-s` to a command the
-    /// user already wrote `-sS` in: clap rejected the second `--quiet` and the
-    /// download never started, which reads as "the curl dialect is broken".
-    #[test]
-    fn a_repeated_boolean_flag_is_accepted_not_rejected() {
-        let (out, _) = canonicalize(Personality::Curl, &s(&["-s", "-sS", "http://x/f"])).unwrap();
-        assert_eq!(
-            out.iter().filter(|t| *t == "--quiet").count(),
-            1,
-            "three -s occurrences must collapse to one --quiet: {out:?}"
-        );
-        assert!(out.contains(&"--show-error".to_string()));
-        assert!(out.contains(&"http://x/f".to_string()));
-
-        let (w, _) = canonicalize(Personality::Wget, &s(&["-q", "-q", "-c", "-c"])).unwrap();
-        assert_eq!(w.iter().filter(|t| *t == "--quiet").count(), 1);
-        assert_eq!(w.iter().filter(|t| *t == "--continue").count(), 1);
-    }
-
-    /// `--verbose` counts occurrences, so collapsing it would silently downgrade
-    /// `-vv` to `-v`. Flags that carry a value accumulate and must not collapse
-    /// either.
-    #[test]
-    fn counted_and_valued_flags_are_not_collapsed() {
-        let (out, _) = canonicalize(Personality::Curl, &s(&["-v", "-v", "http://x/f"])).unwrap();
-        assert_eq!(out.iter().filter(|t| *t == "--verbose").count(), 2);
-
-        let (h, _) = canonicalize(
-            Personality::Curl,
-            &s(&["-H", "A: 1", "-H", "B: 2", "http://x/f"]),
-        )
-        .unwrap();
-        assert_eq!(h.iter().filter(|t| *t == "--header").count(), 2);
-    }
-
-    #[test]
-    fn explicit_compat_overrides_the_name() {
+    fn the_dialect_comes_from_the_name_unless_compat_says_otherwise() {
+        for (name, want) in [
+            ("/usr/local/bin/hydra", Personality::Native),
+            ("/usr/bin/wget", Personality::Wget),
+            ("hydra-wget", Personality::Wget),
+            ("wget.exe", Personality::Wget),
+            ("/opt/bin/curl", Personality::Curl),
+            ("hydra-curl.exe", Personality::Curl),
+        ] {
+            assert_eq!(detect(name, &[]), Ok(want), "{name}");
+        }
         assert_eq!(
             detect("wget", &s(&["--compat=curl"])),
             Ok(Personality::Curl)
         );
         assert_eq!(
-            detect("curl", &s(&["--compat", "wget"])),
+            detect("hydra", &s(&["--compat", "wget"])),
             Ok(Personality::Wget)
         );
-        assert_eq!(
-            detect("wget", &s(&["--compat=native"])),
-            Ok(Personality::Native)
-        );
-        // A typo must not silently become native, where -O means something else.
-        let e = detect("hydra", &s(&["--compat=culr"])).unwrap_err();
-        assert!(e.contains("culr"), "{e}");
+        assert!(detect("hydra", &s(&["--compat=aria"])).is_err());
     }
 
-    /// The headline conflict: `-O` must mean opposite things per dialect.
     #[test]
-    fn dash_o_means_opposite_things_in_each_dialect() {
-        // wget: -O takes a filename.
+    fn a_repeated_boolean_is_one_flag_but_counted_and_valued_ones_repeat() {
+        assert_eq!(canon(&["-q", "-q", "u"]), ["--quiet", "u"]);
+        assert_eq!(canon(&["-v", "-v", "u"]), ["--verbose", "--verbose", "u"]);
         assert_eq!(
-            canon(Personality::Wget, &["-O", "out.bin", "http://x/f"]),
-            s(&["--output", "out.bin", "http://x/f"])
-        );
-        // curl: -O takes NO argument and means "use the remote name"; -o takes the file.
-        assert_eq!(
-            canon(Personality::Curl, &["-O", "http://x/f"]),
-            s(&["--remote-name", "http://x/f"])
-        );
-        assert_eq!(
-            canon(Personality::Curl, &["-o", "out.bin", "http://x/f"]),
-            s(&["--output", "out.bin", "http://x/f"])
-        );
-        // And with neither, curl writes the body to stdout.
-        assert_eq!(
-            canon(Personality::Curl, &["-s", "http://x/f"]),
-            s(&["--quiet", "http://x/f", "--stdout"])
-        );
-        assert!(
-            !canon(Personality::Curl, &["-I", "http://x/f"]).contains(&"--stdout".to_string()),
-            "a HEAD has no body to stream"
-        );
-        assert!(
-            !canon(Personality::Curl, &["checksum", "http://x/f"])
-                .contains(&"--stdout".to_string()),
-            "a subcommand is not a transfer"
+            canon(&["--header", "a: 1", "--header=b: 2"]),
+            ["--header", "a: 1", "--header", "b: 2"]
         );
     }
 
     #[test]
-    fn continue_differs_between_dialects() {
-        assert_eq!(
-            canon(Personality::Wget, &["-c", "http://x/f"]),
-            s(&["--continue", "http://x/f"])
-        );
-        // curl -C - is "resume where it left off"; -C 1024 is an explicit offset.
-        assert_eq!(
-            canon(Personality::Curl, &["-C", "-", "http://x/f"]),
-            s(&["--continue", "http://x/f", "--stdout"])
-        );
-        assert_eq!(
-            canon(Personality::Curl, &["-C", "1024", "http://x/f"]),
-            s(&[
-                "--continue",
-                "--start-pos",
-                "1024",
-                "http://x/f",
-                "--stdout"
-            ])
-        );
+    fn output_spellings_keep_wgets_meaning() {
+        assert_eq!(canon(&["-O", "out.bin", "u"]), ["--output", "out.bin", "u"]);
+        assert_eq!(canon(&["-qO-", "u"]), ["--quiet", "--stdout", "u"]);
+        assert_eq!(canon(&["-o", "log", "u"]), ["--logfile", "log", "u"]);
+        assert_eq!(canon(&["-nc", "u"]), ["--no-clobber", "u"]);
+        assert_eq!(canon(&["-c", "u"]), ["--continue", "u"]);
     }
 
     #[test]
-    fn quiet_and_silent_reach_the_same_canonical_flag() {
-        assert_eq!(
-            canon(Personality::Wget, &["-q", "http://x/f"])[0],
-            "--quiet"
-        );
-        assert_eq!(
-            canon(Personality::Curl, &["-s", "http://x/f"])[0],
-            "--quiet"
-        );
+    fn everyday_commands_reach_a_parser_that_accepts_them() {
+        let line = [
+            "-q",
+            "-t",
+            "0",
+            "-T5",
+            "-U",
+            "me",
+            "-P",
+            "dir",
+            "-i",
+            "list",
+            "--referer=http://r/",
+            "--no-check-certificate",
+            "--user",
+            "bob",
+            "--password",
+            "pw",
+            "--limit-rate=1m",
+        ];
+        let args = std::iter::once("hydra".to_string()).chain(canon(&line));
+        let c = crate::cli::Cli::try_parse_from(args).unwrap();
+        assert_eq!(c.tries, u32::MAX);
+        assert_eq!(c.headers, ["Referer: http://r/"]);
+        assert!(c.quiet && c.insecure);
     }
 
     #[test]
-    fn user_agent_is_dash_u_in_wget_and_dash_a_in_curl() {
-        assert_eq!(
-            canon(Personality::Wget, &["-U", "me/1.0", "http://x/f"]),
-            s(&["--user-agent", "me/1.0", "http://x/f"])
-        );
-        assert_eq!(
-            canon(Personality::Curl, &["-A", "me/1.0", "http://x/f"]),
-            s(&["--user-agent", "me/1.0", "http://x/f", "--stdout"])
-        );
-        // And curl's -U is proxy-user, which must NOT become a user agent.
-        let e = canonicalize(Personality::Curl, &s(&["-U", "bob:pw", "http://x/f"])).unwrap_err();
-        assert!(e.contains("Basic"), "curl -U must not be read as a UA: {e}");
-    }
-
-    /// Every dialect funnels headers through the one validating parser.
-    ///
-    /// `canonicalize` renames a dialect's header flag to a canonical `--header`
-    /// and hands the result to `Cli::try_parse_from`, so that parser is the single
-    /// choke point for every personality. This test exists to keep it that way: a
-    /// future translation that constructed a header without going through it could
-    /// put a colon-less field line back on the wire under a compat personality
-    /// while native mode stayed clean — which is the original hang.
-    ///
-    /// Two properties, one per shape: a bare name is normalized identically in
-    /// every dialect, and an injection attempt is refused in every dialect.
-    ///
-    /// The spelling differs by dialect and that is the point of the compat layer:
-    /// `-H` is a header in native and curl mode, but in wget it means span-hosts
-    /// (a crawl flag), so a wget user writes `--header`.
-    #[test]
-    fn every_dialect_normalizes_and_refuses_identically() {
-        for (dialect, flag) in [
-            (Personality::Native, "-H"),
-            (Personality::Curl, "-H"),
-            (Personality::Wget, "--header"),
+    fn what_it_does_not_do_is_refused_with_a_reason() {
+        for (args, why) in [
+            (&["-r", "u"][..], "crawl"),
+            (&["-np", "u"], "crawl"),
+            (&["--post-data", "a=b", "u"], "GET"),
+            (&["--method=PUT", "u"], "GET"),
+            (&["--compression=gzip", "u"], "encoding"),
+            (&["--warc-file=x", "u"], "WARC"),
+            (&["--frobnicate", "u"], "not recognised"),
+            (&["-O"], "requires a value"),
         ] {
-            // A bare name is a QUERY in every dialect, and is never sent.
-            if let Ok((canon, _)) = canonicalize(dialect, &s(&[flag, "Age", "http://x/f"])) {
-                let mut full = vec!["hydra".to_string()];
-                full.extend(canon);
-                let parsed = crate::cli::Cli::parse_with_queries(full)
-                    .unwrap_or_else(|e| panic!("bare name under {dialect:?} must parse: {e}"));
-                assert_eq!(
-                    parsed.header_queries,
-                    vec!["Age".to_string()],
-                    "a bare name must be a response-header query under {dialect:?}"
-                );
-                assert!(
-                    parsed.headers.is_empty(),
-                    "a query must not be sent as a request header under {dialect:?}"
-                );
-            }
-
-            // Injection is still refused everywhere.
-            if let Ok((canon, _)) =
-                canonicalize(dialect, &s(&[flag, "X-A: 1\r\nX-Evil: 2", "http://x/f"]))
-            {
-                let mut full = vec!["hydra".to_string()];
-                full.extend(canon);
-                assert!(
-                    crate::cli::Cli::parse_with_queries(full).is_err(),
-                    "CRLF injection must be refused under {dialect:?}"
-                );
-            }
-        }
-    }
-
-    /// The referer translation builds a header value itself, so it must build a
-    /// well-formed one.
-    #[test]
-    fn the_referer_translation_produces_a_parseable_header() {
-        let canon = canonicalize(Personality::Curl, &s(&["-e", "http://ref/", "http://x/f"]))
-            .expect("referer translates");
-        let mut full = vec!["hydra".to_string()];
-        full.extend(canon.0);
-        let parsed = crate::cli::Cli::try_parse_from(&full)
-            .expect("a translated Referer must satisfy the header grammar");
-        assert_eq!(parsed.headers, vec!["Referer: http://ref/".to_string()]);
-    }
-
-    #[test]
-    fn curl_and_wget_credentials_reach_the_basic_auth_flags() {
-        assert_eq!(
-            canon(Personality::Curl, &["-u", "a:b", "-o", "f", "http://x/f"]),
-            s(&["--user", "a:b", "--output", "f", "http://x/f"])
-        );
-        assert_eq!(
-            canon(
-                Personality::Wget,
-                &["--http-user=a", "--http-password=b", "http://x/f"]
-            ),
-            s(&["--user", "a", "--password", "b", "http://x/f"])
-        );
-        let e = canonicalize(Personality::Curl, &s(&["--ntlm", "http://x/f"])).unwrap_err();
-        assert!(e.contains("Basic"), "{e}");
-    }
-
-    #[test]
-    fn wget_dash_i_is_an_input_file() {
-        assert_eq!(
-            canon(Personality::Wget, &["-i", "urls.txt"]),
-            s(&["--input-file", "urls.txt"])
-        );
-    }
-
-    #[test]
-    fn curl_json_is_a_request_body_and_is_refused_with_its_value_consumed() {
-        let e = canonicalize(Personality::Curl, &s(&["--json", "{}", "http://x/f"])).unwrap_err();
-        assert!(e.contains("request body"), "{e}");
-        // wget has no --json, so there it is hydra's own flag.
-        assert_eq!(
-            canon(Personality::Wget, &["--json", "http://x/f"]),
-            s(&["--json", "http://x/f"])
-        );
-    }
-
-    #[test]
-    fn noproxy_consumes_its_host_list() {
-        assert_eq!(
-            canon(
-                Personality::Curl,
-                &["--noproxy", "*", "-o", "f", "http://x/f"]
-            ),
-            s(&["--no-proxy", "--output", "f", "http://x/f"])
-        );
-        let e = canonicalize(
-            Personality::Curl,
-            &s(&["--noproxy", "a.test,b.test", "http://x/f"]),
-        )
-        .unwrap_err();
-        assert!(e.contains("no_proxy"), "{e}");
-        assert_eq!(
-            canon(Personality::Wget, &["--no-proxy", "http://x/f"]),
-            s(&["--no-proxy", "http://x/f"])
-        );
-    }
-
-    #[test]
-    fn a_dash_output_means_stdout_in_the_long_form_too() {
-        assert_eq!(
-            canon(Personality::Curl, &["--output", "-", "http://x/f"]),
-            s(&["--stdout", "http://x/f"])
-        );
-        assert_eq!(
-            canon(Personality::Wget, &["--output=-", "http://x/f"]),
-            s(&["--stdout", "http://x/f"])
-        );
-    }
-
-    #[test]
-    fn get_and_head_are_the_only_methods_and_others_are_refused() {
-        assert_eq!(
-            canon(Personality::Curl, &["-X", "GET", "-o", "f", "http://x/f"]),
-            s(&["--output", "f", "http://x/f"])
-        );
-        assert_eq!(
-            canon(Personality::Curl, &["--request", "head", "http://x/f"]),
-            s(&["--spider", "http://x/f"])
-        );
-        assert!(canonicalize(Personality::Curl, &s(&["-X", "POST", "http://x/f"])).is_err());
-    }
-
-    #[test]
-    fn a_max_filesize_with_a_suffix_survives_the_curl_dialect_and_parses() {
-        let (out, _) = canonicalize(
-            Personality::Curl,
-            &s(&["--max-filesize", "10M", "http://x/f"]),
-        )
-        .unwrap();
-        let full: Vec<String> = std::iter::once("hydra".to_string())
-            .chain(out.iter().cloned())
-            .collect();
-        let parsed = crate::cli::Cli::try_parse_from(&full).expect("10M is a size");
-        assert_eq!(parsed.max_filesize, Some(10 << 20));
-    }
-
-    #[test]
-    fn tries_zero_means_forever_in_wget_and_once_in_curl() {
-        assert_eq!(
-            canon(Personality::Wget, &["-t", "0", "http://x/f"]),
-            s(&["--tries", &u32::MAX.to_string(), "http://x/f"])
-        );
-        assert_eq!(
-            canon(Personality::Wget, &["--tries=3", "http://x/f"]),
-            s(&["--tries", "3", "http://x/f"])
-        );
-        assert_eq!(
-            canon(
-                Personality::Curl,
-                &["--retry", "0", "-o", "f", "http://x/f"]
-            ),
-            s(&["--tries", "1", "--output", "f", "http://x/f"])
-        );
-        assert!(canonicalize(Personality::Wget, &s(&["--waitretry", "2", "http://x/f"])).is_err());
-    }
-
-    #[test]
-    fn headers_and_referer_translate() {
-        assert_eq!(
-            canon(
-                Personality::Curl,
-                &["-H", "X-A: 1", "-H", "X-B: 2", "-O", "http://x/f"]
-            ),
-            s(&[
-                "--header",
-                "X-A: 1",
-                "--header",
-                "X-B: 2",
-                "--remote-name",
-                "http://x/f"
-            ])
-        );
-        // Both tools spell referer differently but it is just a header.
-        assert_eq!(
-            canon(
-                Personality::Curl,
-                &["-e", "http://ref/", "-O", "http://x/f"]
-            ),
-            s(&[
-                "--header",
-                "Referer: http://ref/",
-                "--remote-name",
-                "http://x/f"
-            ])
-        );
-        assert_eq!(
-            canon(Personality::Wget, &["--referer=http://ref/", "http://x/f"]),
-            s(&["--header", "Referer: http://ref/", "http://x/f"])
-        );
-    }
-
-    #[test]
-    fn clustered_shorts_and_glued_values_both_work() {
-        // wget -cq is two boolean flags.
-        assert_eq!(
-            canon(Personality::Wget, &["-cq", "http://x/f"]),
-            s(&["--continue", "--quiet", "http://x/f"])
-        );
-        // A glued value: -t3 is --tries 3.
-        assert_eq!(
-            canon(Personality::Wget, &["-t3", "http://x/f"]),
-            s(&["--tries", "3", "http://x/f"])
-        );
-        // Boolean then valued, glued: -qt5.
-        assert_eq!(
-            canon(Personality::Wget, &["-qt5", "http://x/f"]),
-            s(&["--quiet", "--tries", "5", "http://x/f"])
-        );
-    }
-
-    #[test]
-    fn stdout_forms_are_recognised() {
-        assert_eq!(
-            canon(Personality::Wget, &["-O-", "http://x/f"])[0],
-            "--stdout"
-        );
-        assert_eq!(
-            canon(Personality::Curl, &["-o", "-", "http://x/f"])[0],
-            "--stdout"
-        );
-    }
-
-    #[test]
-    fn agreed_long_flags_pass_through_in_any_dialect() {
-        for p in [Personality::Wget, Personality::Curl, Personality::Native] {
-            assert_eq!(
-                canon(p, &["--limit-rate", "2M", "-O", "http://x/f"])[..2],
-                s(&["--limit-rate", "2M"]),
-                "dialect {:?}",
-                p
-            );
-        }
-    }
-
-    /// Silently ignoring a flag that changes behaviour is the failure mode this
-    /// layer exists to prevent.
-    #[test]
-    fn unsupported_behaviour_is_refused_not_ignored() {
-        for (p, args, expect) in [
-            (Personality::Wget, vec!["-r", "http://x/"], "crawl"),
-            (Personality::Wget, vec!["--recursive", "http://x/"], "crawl"),
-            (Personality::Curl, vec!["-d", "a=b", "http://x/"], "GET"),
-            (Personality::Curl, vec!["--data", "a=b", "http://x/"], "GET"),
-            (Personality::Wget, vec!["--post-data=x", "http://x/"], "GET"),
-            (
-                Personality::Curl,
-                vec!["--compressed", "http://x/"],
-                "byte ranges",
-            ),
-        ] {
-            let e = canonicalize(p, &s(&args)).unwrap_err();
-            assert!(
-                e.contains(expect),
-                "{:?} {:?} should be refused mentioning {expect:?}, got: {e}",
-                p,
-                args
-            );
-        }
-    }
-
-    /// The six cookie flags used to be six `Map::Reject` arms, which is what
-    /// made `wget --load-cookies cookies.txt` fail at the argument parser
-    /// before anything was attempted.
-    #[test]
-    fn the_cookie_flags_translate_in_both_dialects() {
-        for (p, args, want) in [
-            (
-                Personality::Curl,
-                vec!["-b", "k=v", "http://x/"],
-                vec!["--cookie", "k=v"],
-            ),
-            (
-                Personality::Curl,
-                vec!["-c", "jar.txt", "http://x/"],
-                vec!["--cookie-jar", "jar.txt"],
-            ),
-            (
-                Personality::Curl,
-                vec!["-j", "http://x/"],
-                vec!["--junk-session-cookies"],
-            ),
-            (
-                Personality::Wget,
-                vec!["--load-cookies", "c.txt", "http://x/"],
-                vec!["--load-cookies", "c.txt"],
-            ),
-            (
-                Personality::Wget,
-                vec![
-                    "--save-cookies",
-                    "c.txt",
-                    "--keep-session-cookies",
-                    "http://x/",
-                ],
-                vec!["--save-cookies", "c.txt", "--keep-session-cookies"],
-            ),
-        ] {
-            let (out, _) = canonicalize(p, &s(&args)).expect("cookies are supported now");
-            for w in &want {
-                assert!(
-                    out.iter().any(|a| a == w),
-                    "{args:?} -> {out:?}, want {w:?}"
-                );
-            }
-            let full: Vec<String> = std::iter::once("hydra".to_string())
-                .chain(out.iter().cloned())
-                .collect();
-            crate::cli::Cli::try_parse_from(&full)
-                .unwrap_or_else(|e| panic!("{out:?} is not parseable: {e}"));
+            let e = canonicalize(&s(args)).unwrap_err();
+            assert!(e.contains(why), "{args:?}: {e}");
         }
     }
 
     #[test]
-    fn compression_refusal_explains_the_real_reason() {
-        let e = canonicalize(Personality::Curl, &s(&["--compressed", "http://x/f"])).unwrap_err();
-        assert!(
-            e.contains("COMPRESSED stream"),
-            "the refusal must explain why ranges and content-encoding do not mix: {e}"
-        );
+    fn inert_flags_take_their_value_and_leave_a_note() {
+        let (out, notes) = canonicalize(&s(&["--dns-timeout", "5", "-nd", "u"])).unwrap();
+        assert_eq!(out, ["u"]);
+        assert_eq!(notes.len(), 2);
     }
 
     #[test]
-    fn inert_flags_are_accepted_with_a_note() {
-        let (out, notes) =
-            canonicalize(Personality::Wget, &s(&["--no-dns-cache", "http://x/f"])).unwrap();
-        assert_eq!(out, s(&["http://x/f"]));
-        assert_eq!(notes.len(), 1);
-        assert!(notes[0].contains("no effect"));
-    }
-
-    #[test]
-    fn valued_inert_flags_consume_their_value() {
-        let (out, _) =
-            canonicalize(Personality::Wget, &s(&["--dns-timeout", "5", "http://x/f"])).unwrap();
-        assert_eq!(
-            out,
-            s(&["http://x/f"]),
-            "the value must not leak through as a URL"
-        );
-    }
-
-    #[test]
-    fn a_missing_value_is_an_error() {
-        assert!(canonicalize(Personality::Wget, &s(&["-O"])).is_err());
-        assert!(canonicalize(Personality::Curl, &s(&["-H"])).is_err());
-    }
-
-    #[test]
-    fn double_dash_stops_translation() {
-        let out = canon(Personality::Wget, &["-c", "--", "-O", "http://x/f"]);
-        assert_eq!(out, s(&["--continue", "--", "-O", "http://x/f"]));
-    }
-
-    #[test]
-    fn safe_short_set_matches_the_implementation() {
-        // Every flag claimed universally safe must translate identically in all
-        // three dialects, or the help text is lying.
-        for ch in universally_safe_shorts() {
-            let w = canon(Personality::Wget, &[&format!("-{ch}")]);
-            let c = canon(Personality::Curl, &[&format!("-{ch}")]);
-            assert_eq!(w, c, "-{ch} differs between dialects");
-        }
-    }
-
-    /// Native long options must reach the parser untouched.
-    ///
-    /// Regression test: this layer used to translate in native mode too, so a
-    /// native-only flag absent from the table (`--demo-frame`) was rejected here
-    /// with "not recognised in native mode" instead of reaching clap, which
-    /// actually defines the namespace.
-    #[test]
-    fn native_long_options_pass_through_untranslated() {
-        for flag in ["--demo-frame", "--sort-by-type", "--queue-file", "--split"] {
-            assert_eq!(
-                canon(Personality::Native, &[flag, "http://x/f"]),
-                s(&[flag, "http://x/f"]),
-                "{flag} must reach the parser unchanged"
-            );
-        }
-    }
-
-    /// In a foreign dialect, connection flag spellings are translated to the canonical one.
-    #[test]
-    fn foreign_connection_flags_translate_in_dialects() {
-        assert_eq!(
-            canon(Personality::Wget, &["--split", "4", "http://x/f"]),
-            s(&["--max-connection-per-server", "4", "http://x/f"])
-        );
+    fn nothing_after_a_double_dash_is_an_option() {
+        assert_eq!(canon(&["--compat", "wget", "--", "-O"]), ["--", "-O"]);
     }
 }

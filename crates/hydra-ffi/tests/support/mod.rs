@@ -32,6 +32,10 @@ pub struct Behaviour {
     pub redirect: Option<(String, String)>,
     /// Answer `403` to any request whose head does not contain this.
     pub admit_only: Option<String>,
+    /// Honour `Range` for this many requests, then answer `200`.
+    pub ranges_until: Option<u64>,
+    /// Serve the object under another `ETag` after this many requests.
+    pub retag_after: Option<u64>,
 }
 
 impl Default for Behaviour {
@@ -44,6 +48,8 @@ impl Default for Behaviour {
             force_status: None,
             redirect: None,
             admit_only: None,
+            ranges_until: None,
+            retag_after: None,
         }
     }
 }
@@ -199,7 +205,8 @@ fn handle(
         let Some(head) = read_head(&mut sock)? else {
             return Ok(());
         };
-        requests.fetch_add(1, Ordering::Relaxed);
+        let seq = requests.fetch_add(1, Ordering::Relaxed) + 1;
+        let past = |limit: Option<u64>| limit.is_some_and(|n| seq > n);
         heads.lock().unwrap().push(head.clone());
         let start = head.lines().next().unwrap_or("");
         let method = start.split(' ').next().unwrap_or("");
@@ -241,7 +248,9 @@ fn handle(
             }
         }
 
-        let validator = if b.validator {
+        let validator = if past(b.retag_after) {
+            "ETag: \"v2-strong\"\r\n"
+        } else if b.validator {
             "ETag: \"v1-strong\"\r\n"
         } else {
             ""
@@ -265,7 +274,7 @@ fn handle(
         }
 
         let (lo, hi) = match (b.ranges, range) {
-            (true, Some((lo, hi))) => (lo, hi),
+            (true, Some((lo, hi))) if !past(b.ranges_until) => (lo, hi),
             _ => (0usize, body.len()),
         };
         let slice = &body[lo.min(body.len())..hi.min(body.len())];

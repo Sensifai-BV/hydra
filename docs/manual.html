@@ -1,0 +1,1139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hydra(1): the manual | Hydra</title>
+<meta name="description" content="Every option of the hydra command.">
+<link rel="canonical" href="https://hydra.sensifai.com/manual.html">
+<meta property="og:title" content="hydra(1): the manual">
+<meta property="og:description" content="Every option of the hydra command.">
+<meta property="og:url" content="https://hydra.sensifai.com/manual.html">
+<meta property="og:image" content="https://hydra.sensifai.com/logo.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Hydra">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101211">
+<link rel="icon" type="image/png" href="logo-64.png">
+<script>try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header>
+<a class="brand" href="./"><img src="logo-64.png" alt="" width="28" height="28">Hydra</a>
+<nav aria-label="Main"><a href="install.html">Install</a><a href="features.html">Features</a><a href="cli.html">CLI</a><a href="libhydra/">libhydra</a><a class="github" href="https://github.com/Sensifai-BV/hydra">GitHub<span class="stars" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .9l2.2 4.5 4.9.7-3.5 3.5.8 4.9L8 12.2l-4.4 2.3.8-4.9L.9 6.1l4.9-.7z"/></svg><b></b></span></a><button class="theme" type="button" aria-label="Dark theme"><svg viewBox="0 0 24 24" aria-hidden="true"><mask id="crescent"><rect width="24" height="24" fill="#fff" stroke="none"/><circle class="shade" cx="17" cy="7" r="7" fill="#000"/></mask><circle class="disc" cx="12" cy="12" r="5" mask="url(#crescent)"/><path class="rays" d="M12 1.5v2M12 20.5v2M1.5 12h2M20.5 12h2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M4.6 19.4L6 18M18 6l1.4-1.4"/></svg></button></nav>
+</header>
+<div id="content">
+<div class="doc"><nav class="side" aria-label="Contents"><p>On this page</p><ul><li><a href="#NAME">Name</a></li>
+<li><a href="#SYNOPSIS">Synopsis</a></li>
+<li><a href="#DESCRIPTION">Description</a></li>
+<li><a href="#CURL_OPTIONS">Curl options</a></li>
+<li><a href="#PARALLEL_DOWNLOAD_OPTIONS">Parallel download options</a></li>
+<li><a href="#TOOLS">Tools</a></li>
+<li><a href="#WGET">Wget</a></li>
+<li><a href="#METALINK">Metalink</a></li>
+<li><a href="#INTEGRITY">Integrity</a></li>
+<li><a href="#PROTOCOLS">Protocols</a></li>
+<li><a href="#REPORT">Report</a></li>
+<li><a href="#EXIT_STATUS">Exit status</a></li>
+<li><a href="#ENVIRONMENT">Environment</a></li>
+<li><a href="#FILES">Files</a></li>
+<li><a href="#EXAMPLES">Examples</a></li>
+<li><a href="#THE_hya_NAME">The hya name</a></li>
+<li><a href="#SEE_ALSO">See also</a></li>
+<li><a href="#BUGS">Bugs</a></li>
+<li><a href="#COPYRIGHT">Copyright</a></li></ul></nav><main><h1>hydra(1)</h1>
+<section class="Sh">
+<h2 class="Sh" id="NAME">Name</h2>
+<p class="Pp">hydra, hya - transfer files with curl's options, large ones in
+    parallel</p>
+</section>
+<section class="Sh">
+<h2 class="Sh" id="SYNOPSIS">Synopsis</h2>
+<p class="Pp"><b>hydra</b> [<i>options</i>] <i>URL</i>...
+  <br/>
+  <b>hya</b> [<i>options</i>] <i>URL</i>...
+  <br/>
+  <b>hydra</b> <i>tool</i> [<i>options</i>]</p>
+</section>
+<section class="Sh">
+<h2 class="Sh" id="DESCRIPTION">Description</h2>
+<p class="Pp"><b>hydra</b> takes the command line of <b>curl</b>(1): the same
+    option names, the same letters, the same meanings, the same output and the
+    same exit codes. Without <b>-o</b> or <b>-O</b> the body goes to standard
+    output; progress and messages go to standard error.</p>
+<p class="Pp">What differs is how a large download is fetched. When a plain
+    <b>GET</b> is saved to a file, the object is 1 MiB or larger and the server
+    answers <b>Accept-Ranges: bytes</b>, <b>hydra</b> opens more connections and
+    divides the object among them. The division is never final: work left on a
+    slow connection is given to a fast one while both run. If the server refuses
+    the extra requests, the first response is read to its end as <b>curl</b>
+    would.</p>
+<p class="Pp">Several URLs are several files. With <b>--mirrors</b> they are
+    copies of one object, and ranges are taken from all of them; a source that
+    disagrees about size or validator is dropped, with the reason printed.</p>
+<p class="Pp">Protocols: <b>http</b>, <b>https</b>, <b>ftp</b> and
+  <b>file</b>.</p>
+</section>
+<section class="Sh">
+<h2 class="Sh" id="CURL_OPTIONS">Curl options</h2>
+<p class="Pp">Options are read as <b>curl</b> reads them: a value may be
+    attached (<b>-ofile</b>) or follow, letters combine (<b>-sSL</b>),
+    <b>--no-</b><i>name</i> turns a switch off, the last value given wins,
+    <b>--next</b> starts a new set, and <i>~/.curlrc</i> is read unless
+    <b>-q</b> comes first.</p>
+<dl class="Bl-tag">
+  <dt id="anyauth"><b>--anyauth</b></dt>
+  <dd>Pick any authentication method.</dd>
+  <dt id="a"><b>-a</b>, <b>--append</b></dt>
+  <dd>Append to target file when uploading.</dd>
+  <dt id="basic"><b>--basic</b></dt>
+  <dd>HTTP Basic Authentication.</dd>
+  <dt id="cacert"><b>--cacert</b>
+    <i>&lt;file&gt;</i></dt>
+  <dd>CA certificate to verify peer against.</dd>
+  <dt id="capath"><b>--capath</b>
+    <i>&lt;dir&gt;</i></dt>
+  <dd>CA directory to verify peer against.</dd>
+  <dt id="E"><b>-E</b>, <b>--cert</b>
+    <i>&lt;certificate[:password]&gt;</i></dt>
+  <dd>Client certificate file and password.</dd>
+  <dt id="cert-type"><b>--cert-type</b>
+    <i>&lt;type&gt;</i></dt>
+  <dd>Certificate type (DER/PEM/ENG/P12).</dd>
+  <dt id="compressed"><b>--compressed</b></dt>
+  <dd>Request compressed response.</dd>
+  <dt id="compressed-ssh"><b>--compressed-ssh</b></dt>
+  <dd>Enable SSH compression.</dd>
+  <dt id="K"><b>-K</b>, <b>--config</b>
+    <i>&lt;file&gt;</i></dt>
+  <dd>Read config from a file.</dd>
+  <dt id="connect-timeout"><b>--connect-timeout</b>
+    <i>&lt;seconds&gt;</i></dt>
+  <dd>Maximum time allowed to connect.</dd>
+  <dt id="connect-to"><b>--connect-to</b>
+    <i>&lt;HOST1:PORT1:HOST2:PORT2&gt;</i></dt>
+  <dd>Connect to host.</dd>
+  <dt id="C"><b>-C</b>, <b>--continue-at</b>
+    <i>&lt;offset&gt;</i></dt>
+  <dd>Resumed transfer offset.</dd>
+  <dt id="b"><b>-b</b>, <b>--cookie</b>
+    <i>&lt;data|filename&gt;</i></dt>
+  <dd>Send cookies from string/load from file.</dd>
+  <dt id="c"><b>-c</b>, <b>--cookie-jar</b>
+    <i>&lt;filename&gt;</i></dt>
+  <dd>Save cookies to &lt;filename&gt; after operation.</dd>
+  <dt id="create-dirs"><b>--create-dirs</b></dt>
+  <dd>Create necessary local directory hierarchy.</dd>
+  <dt id="create-file-mode"><b>--create-file-mode</b>
+    <i>&lt;mode&gt;</i></dt>
+  <dd>File mode for created files.</dd>
+  <dt id="crlf"><b>--crlf</b></dt>
+  <dd>Convert LF to CRLF in upload.</dd>
+  <dt id="d"><b>-d</b>, <b>--data</b>
+    <i>&lt;data&gt;</i></dt>
+  <dd>HTTP POST data.</dd>
+  <dt id="data-ascii"><b>--data-ascii</b>
+    <i>&lt;data&gt;</i></dt>
+  <dd>HTTP POST ASCII data.</dd>
+  <dt id="data-binary"><b>--data-binary</b>
+    <i>&lt;data&gt;</i></dt>
+  <dd>HTTP POST binary data.</dd>
+  <dt id="data-raw"><b>--data-raw</b>
+    <i>&lt;data&gt;</i></dt>
+  <dd>HTTP POST data, '@' allowed.</dd>
+  <dt id="data-urlencode"><b>--data-urlencode</b>
+    <i>&lt;data&gt;</i></dt>
+  <dd>HTTP POST data URL encoded.</dd>
+  <dt id="delegation"><b>--delegation</b>
+    <i>&lt;LEVEL&gt;</i></dt>
+  <dd>GSS-API delegation permission.</dd>
+  <dt id="digest"><b>--digest</b></dt>
+  <dd>HTTP Digest Authentication.</dd>
+  <dt id="q"><b>-q</b>, <b>--disable</b></dt>
+  <dd>Disable .curlrc.</dd>
+  <dt id="disable-eprt"><b>--disable-eprt</b></dt>
+  <dd>Inhibit using EPRT or LPRT.</dd>
+  <dt id="disable-epsv"><b>--disable-epsv</b></dt>
+  <dd>Inhibit using EPSV.</dd>
+  <dt id="disallow-username-in-url"><b>--disallow-username-in-url</b></dt>
+  <dd>Disallow username in URL.</dd>
+  <dt id="doh-cert-status"><b>--doh-cert-status</b></dt>
+  <dd>Verify DoH server cert status OCSP-staple.</dd>
+  <dt id="doh-insecure"><b>--doh-insecure</b></dt>
+  <dd>Allow insecure DoH server connections.</dd>
+  <dt id="D"><b>-D</b>, <b>--dump-header</b>
+    <i>&lt;filename&gt;</i></dt>
+  <dd>Write the received headers to &lt;filename&gt;.</dd>
+  <dt id="egd-file"><b>--egd-file</b>
+    <i>&lt;file&gt;</i></dt>
+  <dd>EGD socket path for random data.</dd>
+  <dt id="etag-compare"><b>--etag-compare</b>
+    <i>&lt;file&gt;</i></dt>
+  <dd>Load ETag from file.</dd>
+  <dt id="etag-save"><b>--etag-save</b>
+    <i>&lt;file&gt;</i></dt>
+  <dd>Parse incoming ETag and save to a file.</dd>
+  <dt id="expect100-timeout"><b>--expect100-timeout</b>
+    <i>&lt;seconds&gt;</i></dt>
+  <dd>How long to wait for 100-continue.</dd>
+  <dt id="f"><b>-f</b>, <b>--fail</b></dt>
+  <dd>Fail fast with no output on HTTP errors.</dd>
+  <dt id="fail-early"><b>--fail-early</b></dt>
+  <dd>Fail on first transfer error.</dd>
+  <dt id="fail-with-body"><b>--fail-with-body</b></dt>
+  <dd>Fail on HTTP errors but save the body.</dd>
+  <dt id="false-start"><b>--false-start</b></dt>
+  <dd>Enable TLS False Start.</dd>
+  <dt id="F"><b>-F</b>, <b>--form</b>
+    <i>&lt;name=content&gt;</i></dt>
+  <dd>Specify multipart MIME data.</dd>
+  <dt id="form-escape"><b>--form-escape</b></dt>
+  <dd>Escape form fields using backslash.</dd>
+  <dt id="form-string"><b>--form-string</b>
+    <i>&lt;name=string&gt;</i></dt>
+  <dd>Specify multipart MIME data.</dd>
+  <dt id="ftp-account"><b>--ftp-account</b>
+    <i>&lt;data&gt;</i></dt>
+  <dd>Account data string.</dd>
+  <dt id="ftp-alternative-to-user"><b>--ftp-alternative-to-user</b>
+    <i>&lt;command&gt;</i></dt>
+  <dd>String to replace USER [name].</dd>
+  <dt id="ftp-create-dirs"><b>--ftp-create-dirs</b></dt>
+  <dd>Create the remote dirs if not present.</dd>
+  <dt id="ftp-method"><b>--ftp-method</b>
+    <i>&lt;method&gt;</i></dt>
+  <dd>Control CWD usage.</dd>
+  <dt id="ftp-pasv"><b>--ftp-pasv</b></dt>
+  <dd>Send PASV/EPSV instead of PORT.</dd>
+  <dt id="P"><b>-P</b>, <b>--ftp-port</b>
+    <i>&lt;address&gt;</i></dt>
+  <dd>Send PORT instead of PASV.</dd>
+  <dt id="ftp-pret"><b>--ftp-pret</b></dt>
+  <dd>Send PRET before PASV.</dd>
+  <dt id="ftp-skip-pasv-ip"><b>--ftp-skip-pasv-ip</b></dt>
+  <dd>Skip the IP address for PASV.</dd>
+  <dt id="ftp-ssl-ccc"><b>--ftp-ssl-ccc</b></dt>
+  <dd>Send CCC after authenticating.</dd>
+  <dt id="ftp-ssl-ccc-mode"><b>--ftp-ssl-ccc-mode</b>
+    <i>&lt;active/passive&gt;</i></dt>
+  <dd>Set CCC mode.</dd>
+  <dt id="ftp-ssl-control"><b>--ftp-ssl-control</b></dt>
+  <dd>Require TLS for login, clear for transfer.</dd>
+  <dt id="G"><b>-G</b>, <b>--get</b></dt>
+  <dd>Put the post data in the URL and use GET.</dd>
+  <dt id="g"><b>-g</b>, <b>--globoff</b></dt>
+  <dd>Disable URL globbing with {} and [].</dd>
+  <dt id="happy-eyeballs-timeout-ms"><b>--happy-eyeballs-timeout-ms</b>
+    <i>&lt;ms&gt;</i></dt>
+  <dd>Time for IPv6 before IPv4.</dd>
+  <dt id="haproxy-clientip"><b>--haproxy-clientip</b>
+    <i>&lt;ip&gt;</i></dt>
+  <dd>Set address in HAProxy PROXY.</dd>
+  <dt id="haproxy-protocol"><b>--haproxy-protocol</b></dt>
+  <dd>Send HAProxy PROXY protocol v1 header.</dd>
+  <dt id="I"><b>-I</b>, <b>--head</b></dt>
+  <dd>Show document info only.</dd>
+  <dt id="H"><b>-H</b>, <b>--header</b>
+    <i>&lt;header/@file&gt;</i></dt>
+  <dd>Pass custom header(s) to server.</dd>
+  <dt id="h"><b>-h</b>, <b>--help</b>
+    <i>&lt;category&gt;</i></dt>
+  <dd>Get help for commands.</dd>
+  <dt id="hostpubmd5"><b>--hostpubmd5</b>
+    <i>&lt;md5&gt;</i></dt>
+  <dd>Acceptable MD5 hash of host public key.</dd>
+  <dt id="hostpubsha256"><b>--hostpubsha256</b>
+    <i>&lt;sha256&gt;</i></dt>
+  <dd>Acceptable SHA256 hash of host public key.</dd>
+  <dt id="http0.9"><b>--http0.9</b></dt>
+  <dd>Allow HTTP 0.9 responses.</dd>
+  <dt><b>-0</b>, <b>--http1.0</b></dt>
+  <dd>Use HTTP 1.0.</dd>
+  <dt id="http1.1"><b>--http1.1</b></dt>
+  <dd>Use HTTP 1.1.</dd>
+  <dt id="http2"><b>--http2</b></dt>
+  <dd>Use HTTP/2.</dd>
+  <dt id="http3"><b>--http3</b></dt>
+  <dd>Use HTTP v3.</dd>
+  <dt id="ignore-content-length"><b>--ignore-content-length</b></dt>
+  <dd>Ignore the size of the remote resource.</dd>
+  <dt id="i"><b>-i</b>, <b>--include</b></dt>
+  <dd>Include response headers in output.</dd>
+  <dt id="k"><b>-k</b>,
+    <b>--insecure</b></dt>
+  <dd>Allow insecure server connections.</dd>
+  <dt id="interface"><b>--interface</b>
+    <i>&lt;name&gt;</i></dt>
+  <dd>Use network INTERFACE (or address).</dd>
+  <dt><b>-4</b>, <b>--ipv4</b></dt>
+  <dd>Resolve names to IPv4 addresses.</dd>
+  <dt><b>-6</b>, <b>--ipv6</b></dt>
+  <dd>Resolve names to IPv6 addresses.</dd>
+  <dt id="json"><b>--json</b>
+    <i>&lt;data&gt;</i></dt>
+  <dd>HTTP POST JSON.</dd>
+  <dt id="j"><b>-j</b>,
+    <b>--junk-session-cookies</b></dt>
+  <dd>Ignore session cookies read from file.</dd>
+  <dt id="keepalive-time"><b>--keepalive-time</b>
+    <i>&lt;seconds&gt;</i></dt>
+  <dd>Interval time for keepalive probes.</dd>
+  <dt id="key"><b>--key</b>
+    <i>&lt;key&gt;</i></dt>
+  <dd>Private key filename.</dd>
+  <dt id="key-type"><b>--key-type</b>
+    <i>&lt;type&gt;</i></dt>
+  <dd>Private key file type (DER/PEM/ENG).</dd>
+  <dt id="limit-rate"><b>--limit-rate</b>
+    <i>&lt;speed&gt;</i></dt>
+  <dd>Limit transfer speed to RATE.</dd>
+  <dt id="l"><b>-l</b>,
+    <b>--list-only</b></dt>
+  <dd>List only mode.</dd>
+  <dt id="local-port"><b>--local-port</b>
+    <i>&lt;range&gt;</i></dt>
+  <dd>Use a local port number within RANGE.</dd>
+  <dt id="L"><b>-L</b>,
+    <b>--location</b></dt>
+  <dd>Follow redirects.</dd>
+  <dt id="location-trusted"><b>--location-trusted</b></dt>
+  <dd>Like --location, but send auth to other hosts.</dd>
+  <dt id="login-options"><b>--login-options</b>
+    <i>&lt;options&gt;</i></dt>
+  <dd>Server login options.</dd>
+  <dt id="mail-auth"><b>--mail-auth</b>
+    <i>&lt;address&gt;</i></dt>
+  <dd>Originator address of the original email.</dd>
+  <dt id="mail-from"><b>--mail-from</b>
+    <i>&lt;address&gt;</i></dt>
+  <dd>Mail from this address.</dd>
+  <dt id="mail-rcpt"><b>--mail-rcpt</b>
+    <i>&lt;address&gt;</i></dt>
+  <dd>Mail to this address.</dd>
+  <dt id="mail-rcpt-allowfails"><b>--mail-rcpt-allowfails</b></dt>
+  <dd>Allow RCPT TO command to fail.</dd>
+  <dt id="M"><b>-M</b>, <b>--manual</b></dt>
+  <dd>Display the full manual.</dd>
+  <dt id="max-filesize"><b>--max-filesize</b>
+    <i>&lt;bytes&gt;</i></dt>
+  <dd>Maximum file size to download.</dd>
+  <dt id="max-redirs"><b>--max-redirs</b>
+    <i>&lt;num&gt;</i></dt>
+  <dd>Maximum number of redirects allowed.</dd>
+  <dt id="m"><b>-m</b>, <b>--max-time</b>
+    <i>&lt;seconds&gt;</i></dt>
+  <dd>Maximum time allowed for transfer.</dd>
+  <dt><b>--metalink</b></dt>
+  <dd>Process given URLs as metalink XML file.</dd>
+  <dt id="n"><b>-n</b>, <b>--netrc</b></dt>
+  <dd>Must read .netrc for username and password.</dd>
+  <dt id="netrc-file"><b>--netrc-file</b>
+    <i>&lt;filename&gt;</i></dt>
+  <dd>Specify FILE for netrc.</dd>
+  <dt id="netrc-optional"><b>--netrc-optional</b></dt>
+  <dd>Use either .netrc or URL.</dd>
+  <dt><b>-:</b>, <b>--next</b></dt>
+  <dd>Make next URL use its separate set of options.</dd>
+  <dt id="no-alpn"><b>--no-alpn</b></dt>
+  <dd>Disable the ALPN TLS extension.</dd>
+  <dt id="N"><b>-N</b>,
+    <b>--no-buffer</b></dt>
+  <dd>Disable buffering of the output stream.</dd>
+  <dt id="no-clobber"><b>--no-clobber</b></dt>
+  <dd>Do not overwrite files that already exist.</dd>
+  <dt id="no-keepalive"><b>--no-keepalive</b></dt>
+  <dd>Disable TCP keepalive on the connection.</dd>
+  <dt id="no-npn"><b>--no-npn</b></dt>
+  <dd>Disable the NPN TLS extension.</dd>
+  <dt id="no-progress-meter"><b>--no-progress-meter</b></dt>
+  <dd>Do not show the progress meter.</dd>
+  <dt id="no-sessionid"><b>--no-sessionid</b></dt>
+  <dd>Disable SSL session-ID reusing.</dd>
+  <dt id="noproxy"><b>--noproxy</b>
+    <i>&lt;no-proxy-list&gt;</i></dt>
+  <dd>List of hosts which do not use proxy.</dd>
+  <dt id="oauth2-bearer"><b>--oauth2-bearer</b>
+    <i>&lt;token&gt;</i></dt>
+  <dd>OAuth 2 Bearer Token.</dd>
+  <dt id="o"><b>-o</b>, <b>--output</b>
+    <i>&lt;file&gt;</i></dt>
+  <dd>Write to file instead of stdout.</dd>
+  <dt id="output-dir"><b>--output-dir</b>
+    <i>&lt;dir&gt;</i></dt>
+  <dd>Directory to save files in.</dd>
+  <dt id="Z"><b>-Z</b>,
+    <b>--parallel</b></dt>
+  <dd>Perform transfers in parallel.</dd>
+  <dt id="parallel-immediate"><b>--parallel-immediate</b></dt>
+  <dd>Do not wait for multiplexing (with --parallel).</dd>
+  <dt id="parallel-max"><b>--parallel-max</b>
+    <i>&lt;num&gt;</i></dt>
+  <dd>Maximum concurrency for parallel transfers.</dd>
+  <dt id="path-as-is"><b>--path-as-is</b></dt>
+  <dd>Do not squash .. sequences in URL path.</dd>
+  <dt id="pinnedpubkey"><b>--pinnedpubkey</b>
+    <i>&lt;hashes&gt;</i></dt>
+  <dd>FILE/HASHES Public key to verify peer against.</dd>
+  <dt id="post301"><b>--post301</b></dt>
+  <dd>Do not switch to GET after a 301 redirect.</dd>
+  <dt id="post302"><b>--post302</b></dt>
+  <dd>Do not switch to GET after a 302 redirect.</dd>
+  <dt id="post303"><b>--post303</b></dt>
+  <dd>Do not switch to GET after a 303 redirect.</dd>
+  <dt><b>-#</b>, <b>--progress-bar</b></dt>
+  <dd>Display transfer progress as a bar.</dd>
+  <dt id="proto"><b>--proto</b>
+    <i>&lt;protocols&gt;</i></dt>
+  <dd>Enable/disable PROTOCOLS.</dd>
+  <dt id="proto-default"><b>--proto-default</b>
+    <i>&lt;protocol&gt;</i></dt>
+  <dd>Use PROTOCOL for any URL missing a scheme.</dd>
+  <dt id="proto-redir"><b>--proto-redir</b>
+    <i>&lt;protocols&gt;</i></dt>
+  <dd>Enable/disable PROTOCOLS on redirect.</dd>
+  <dt id="x"><b>-x</b>, <b>--proxy</b>
+    <i>[protocol://]host[:port]</i></dt>
+  <dd>Use this proxy.</dd>
+  <dt id="proxy-anyauth"><b>--proxy-anyauth</b></dt>
+  <dd>Pick any proxy authentication method.</dd>
+  <dt id="proxy-basic"><b>--proxy-basic</b></dt>
+  <dd>Use Basic authentication on the proxy.</dd>
+  <dt id="proxy-ca-native"><b>--proxy-ca-native</b></dt>
+  <dd>Load CA certs from the OS to verify proxy.</dd>
+  <dt id="proxy-cacert"><b>--proxy-cacert</b>
+    <i>&lt;file&gt;</i></dt>
+  <dd>CA certificates to verify proxy against.</dd>
+  <dt id="proxy-capath"><b>--proxy-capath</b>
+    <i>&lt;dir&gt;</i></dt>
+  <dd>CA directory to verify proxy against.</dd>
+  <dt id="proxy-cert"><b>--proxy-cert</b>
+    <i>&lt;cert[:passwd]&gt;</i></dt>
+  <dd>Set client certificate for proxy.</dd>
+  <dt id="proxy-cert-type"><b>--proxy-cert-type</b>
+    <i>&lt;type&gt;</i></dt>
+  <dd>Client certificate type for HTTPS proxy.</dd>
+  <dt id="proxy-ciphers"><b>--proxy-ciphers</b>
+    <i>&lt;list&gt;</i></dt>
+  <dd>SSL ciphers to use for proxy.</dd>
+  <dt id="proxy-crlfile"><b>--proxy-crlfile</b>
+    <i>&lt;file&gt;</i></dt>
+  <dd>Set a CRL list for proxy.</dd>
+  <dt id="proxy-header"><b>--proxy-header</b>
+    <i>&lt;header/@file&gt;</i></dt>
+  <dd>Pass custom header(s) to proxy.</dd>
+  <dt id="proxy-http2"><b>--proxy-http2</b></dt>
+  <dd>Use HTTP/2 with HTTPS proxy.</dd>
+  <dt id="proxy-insecure"><b>--proxy-insecure</b></dt>
+  <dd>Skip HTTPS proxy cert verification.</dd>
+  <dt id="proxy-key"><b>--proxy-key</b>
+    <i>&lt;key&gt;</i></dt>
+  <dd>Private key for HTTPS proxy.</dd>
+  <dt id="proxy-key-type"><b>--proxy-key-type</b>
+    <i>&lt;type&gt;</i></dt>
+  <dd>Private key file type for proxy.</dd>
+  <dt id="proxy-pass"><b>--proxy-pass</b>
+    <i>&lt;phrase&gt;</i></dt>
+  <dd>Pass phrase for the private key for HTTPS proxy.</dd>
+  <dt id="proxy-pinnedpubkey"><b>--proxy-pinnedpubkey</b>
+    <i>&lt;hashes&gt;</i></dt>
+  <dd>FILE/HASHES public key to verify proxy with.</dd>
+  <dt id="proxy-service-name"><b>--proxy-service-name</b>
+    <i>&lt;name&gt;</i></dt>
+  <dd>SPNEGO proxy service name.</dd>
+  <dt id="proxy-ssl-allow-beast"><b>--proxy-ssl-allow-beast</b></dt>
+  <dd>Allow security flaw for interop for HTTPS proxy.</dd>
+  <dt id="proxy-ssl-auto-client-cert"><b>--proxy-ssl-auto-client-cert</b></dt>
+  <dd>Auto client certificate for proxy.</dd>
+  <dt id="proxy-tls13-ciphers"><b>--proxy-tls13-ciphers</b>
+    <i>&lt;ciphersuite list&gt;</i></dt>
+  <dd>TLS 1.3 proxy cipher suites.</dd>
+  <dt id="proxy-tlsauthtype"><b>--proxy-tlsauthtype</b>
+    <i>&lt;type&gt;</i></dt>
+  <dd>TLS authentication type for HTTPS proxy.</dd>
+  <dt id="proxy-tlspassword"><b>--proxy-tlspassword</b>
+    <i>&lt;string&gt;</i></dt>
+  <dd>TLS password for HTTPS proxy.</dd>
+  <dt id="proxy-tlsuser"><b>--proxy-tlsuser</b>
+    <i>&lt;name&gt;</i></dt>
+  <dd>TLS username for HTTPS proxy.</dd>
+  <dt id="proxy-tlsv1"><b>--proxy-tlsv1</b></dt>
+  <dd>TLSv1 for HTTPS proxy.</dd>
+  <dt id="U"><b>-U</b>, <b>--proxy-user</b>
+    <i>&lt;user:password&gt;</i></dt>
+  <dd>Proxy user and password.</dd>
+  <dt id="proxy1.0"><b>--proxy1.0</b>
+    <i>&lt;host[:port]&gt;</i></dt>
+  <dd>Use HTTP/1.0 proxy on given port.</dd>
+  <dt id="p"><b>-p</b>,
+    <b>--proxytunnel</b></dt>
+  <dd>HTTP proxy tunnel (using CONNECT).</dd>
+  <dt id="pubkey"><b>--pubkey</b>
+    <i>&lt;key&gt;</i></dt>
+  <dd>SSH Public key filename.</dd>
+  <dt id="Q"><b>-Q</b>, <b>--quote</b>
+    <i>&lt;command&gt;</i></dt>
+  <dd>Send command(s) to server before transfer.</dd>
+  <dt id="random-file"><b>--random-file</b>
+    <i>&lt;file&gt;</i></dt>
+  <dd>File for reading random data from.</dd>
+  <dt id="r"><b>-r</b>, <b>--range</b>
+    <i>&lt;range&gt;</i></dt>
+  <dd>Retrieve only the bytes within RANGE.</dd>
+  <dt id="rate"><b>--rate</b> <i>&lt;max
+    request rate&gt;</i></dt>
+  <dd>Request rate for serial transfers.</dd>
+  <dt id="raw"><b>--raw</b></dt>
+  <dd>Do HTTP raw; no transfer decoding.</dd>
+  <dt id="e"><b>-e</b>, <b>--referer</b>
+    <i>&lt;URL&gt;</i></dt>
+  <dd>Referrer URL.</dd>
+  <dt id="J"><b>-J</b>,
+    <b>--remote-header-name</b></dt>
+  <dd>Use the header-provided filename.</dd>
+  <dt id="O"><b>-O</b>,
+    <b>--remote-name</b></dt>
+  <dd>Write output to file named as remote file.</dd>
+  <dt id="remote-name-all"><b>--remote-name-all</b></dt>
+  <dd>Use the remote filename for all URLs.</dd>
+  <dt id="R"><b>-R</b>,
+    <b>--remote-time</b></dt>
+  <dd>Set remote file's time on local output.</dd>
+  <dt id="remove-on-error"><b>--remove-on-error</b></dt>
+  <dd>Remove output file on errors.</dd>
+  <dt id="X"><b>-X</b>, <b>--request</b>
+    <i>&lt;method&gt;</i></dt>
+  <dd>Specify request method to use.</dd>
+  <dt id="request-target"><b>--request-target</b>
+    <i>&lt;path&gt;</i></dt>
+  <dd>Specify the target for this request.</dd>
+  <dt id="resolve"><b>--resolve</b>
+    <i>&lt;[+]host:port:addr[,addr]...&gt;</i></dt>
+  <dd>Resolve host+port to address.</dd>
+  <dt id="retry"><b>--retry</b>
+    <i>&lt;num&gt;</i></dt>
+  <dd>Retry request if transient problems occur.</dd>
+  <dt id="retry-all-errors"><b>--retry-all-errors</b></dt>
+  <dd>Retry all errors (with --retry).</dd>
+  <dt id="retry-connrefused"><b>--retry-connrefused</b></dt>
+  <dd>Retry on connection refused (with --retry).</dd>
+  <dt id="retry-delay"><b>--retry-delay</b>
+    <i>&lt;seconds&gt;</i></dt>
+  <dd>Wait time between retries.</dd>
+  <dt id="retry-max-time"><b>--retry-max-time</b>
+    <i>&lt;seconds&gt;</i></dt>
+  <dd>Retry only within this period.</dd>
+  <dt id="sasl-authzid"><b>--sasl-authzid</b>
+    <i>&lt;identity&gt;</i></dt>
+  <dd>Identity for SASL PLAIN authentication.</dd>
+  <dt id="sasl-ir"><b>--sasl-ir</b></dt>
+  <dd>Initial response in SASL authentication.</dd>
+  <dt id="service-name"><b>--service-name</b>
+    <i>&lt;name&gt;</i></dt>
+  <dd>SPNEGO service name.</dd>
+  <dt id="S"><b>-S</b>,
+    <b>--show-error</b></dt>
+  <dd>Show error even when -s is used.</dd>
+  <dt id="s"><b>-s</b>, <b>--silent</b></dt>
+  <dd>Silent mode.</dd>
+  <dt id="socks4"><b>--socks4</b>
+    <i>&lt;host[:port]&gt;</i></dt>
+  <dd>SOCKS4 proxy on given host + port.</dd>
+  <dt id="socks4a"><b>--socks4a</b>
+    <i>&lt;host[:port]&gt;</i></dt>
+  <dd>SOCKS4a proxy on given host + port.</dd>
+  <dt id="socks5"><b>--socks5</b>
+    <i>&lt;host[:port]&gt;</i></dt>
+  <dd>SOCKS5 proxy on given host + port.</dd>
+  <dt id="socks5-basic"><b>--socks5-basic</b></dt>
+  <dd>Username/password auth for SOCKS5 proxies.</dd>
+  <dt id="socks5-gssapi-nec"><b>--socks5-gssapi-nec</b></dt>
+  <dd>Compatibility with NEC SOCKS5 server.</dd>
+  <dt id="socks5-gssapi-service"><b>--socks5-gssapi-service</b>
+    <i>&lt;name&gt;</i></dt>
+  <dd>SOCKS5 proxy service name for GSS-API.</dd>
+  <dt id="socks5-hostname"><b>--socks5-hostname</b>
+    <i>&lt;host[:port]&gt;</i></dt>
+  <dd>SOCKS5 proxy, pass hostname to proxy.</dd>
+  <dt id="Y"><b>-Y</b>, <b>--speed-limit</b>
+    <i>&lt;speed&gt;</i></dt>
+  <dd>Stop transfers slower than this.</dd>
+  <dt id="y"><b>-y</b>, <b>--speed-time</b>
+    <i>&lt;seconds&gt;</i></dt>
+  <dd>Trigger 'speed-limit' abort after this time.</dd>
+  <dt id="ssl"><b>--ssl</b></dt>
+  <dd>Try enabling TLS.</dd>
+  <dt id="ssl-allow-beast"><b>--ssl-allow-beast</b></dt>
+  <dd>Allow security flaw to improve interop.</dd>
+  <dt id="ssl-auto-client-cert"><b>--ssl-auto-client-cert</b></dt>
+  <dd>Use auto client certificate (Schannel).</dd>
+  <dt id="ssl-no-revoke"><b>--ssl-no-revoke</b></dt>
+  <dd>Disable cert revocation checks (Schannel).</dd>
+  <dt id="ssl-reqd"><b>--ssl-reqd</b></dt>
+  <dd>Require SSL/TLS.</dd>
+  <dt id="ssl-revoke-best-effort"><b>--ssl-revoke-best-effort</b></dt>
+  <dd>Ignore missing cert CRL dist points.</dd>
+  <dt><b>-2</b>, <b>--sslv2</b></dt>
+  <dd>SSLv2.</dd>
+  <dt><b>-3</b>, <b>--sslv3</b></dt>
+  <dd>SSLv3.</dd>
+  <dt id="stderr"><b>--stderr</b>
+    <i>&lt;file&gt;</i></dt>
+  <dd>Where to redirect stderr.</dd>
+  <dt id="styled-output"><b>--styled-output</b></dt>
+  <dd>Enable styled output for HTTP headers.</dd>
+  <dt id="suppress-connect-headers"><b>--suppress-connect-headers</b></dt>
+  <dd>Suppress proxy CONNECT response headers.</dd>
+  <dt id="tcp-fastopen"><b>--tcp-fastopen</b></dt>
+  <dd>Use TCP Fast Open.</dd>
+  <dt id="tcp-nodelay"><b>--tcp-nodelay</b></dt>
+  <dd>Set TCP_NODELAY.</dd>
+  <dt id="t"><b>-t</b>, <b>--telnet-option</b>
+    <i>&lt;opt=val&gt;</i></dt>
+  <dd>Set telnet option.</dd>
+  <dt id="tftp-blksize"><b>--tftp-blksize</b>
+    <i>&lt;value&gt;</i></dt>
+  <dd>Set TFTP BLKSIZE option.</dd>
+  <dt id="tftp-no-options"><b>--tftp-no-options</b></dt>
+  <dd>Do not send any TFTP options.</dd>
+  <dt id="z"><b>-z</b>, <b>--time-cond</b>
+    <i>&lt;time&gt;</i></dt>
+  <dd>Transfer based on a time condition.</dd>
+  <dt id="tls-max"><b>--tls-max</b>
+    <i>&lt;VERSION&gt;</i></dt>
+  <dd>Maximum allowed TLS version.</dd>
+  <dt><b>-1</b>, <b>--tlsv1</b></dt>
+  <dd>TLSv1.0 or greater.</dd>
+  <dt id="tlsv1.0"><b>--tlsv1.0</b></dt>
+  <dd>TLSv1.0 or greater.</dd>
+  <dt id="tlsv1.1"><b>--tlsv1.1</b></dt>
+  <dd>TLSv1.1 or greater.</dd>
+  <dt id="tlsv1.2"><b>--tlsv1.2</b></dt>
+  <dd>TLSv1.2 or greater.</dd>
+  <dt id="tlsv1.3"><b>--tlsv1.3</b></dt>
+  <dd>TLSv1.3 or greater.</dd>
+  <dt id="tr-encoding"><b>--tr-encoding</b></dt>
+  <dd>Request compressed transfer encoding.</dd>
+  <dt id="trace"><b>--trace</b>
+    <i>&lt;file&gt;</i></dt>
+  <dd>Write a debug trace to FILE.</dd>
+  <dt id="trace-ascii"><b>--trace-ascii</b>
+    <i>&lt;file&gt;</i></dt>
+  <dd>Like --trace, but without hex output.</dd>
+  <dt id="trace-config"><b>--trace-config</b>
+    <i>&lt;string&gt;</i></dt>
+  <dd>Details to log in trace/verbose output.</dd>
+  <dt id="trace-ids"><b>--trace-ids</b></dt>
+  <dd>Transfer + connection ids in verbose output.</dd>
+  <dt id="trace-time"><b>--trace-time</b></dt>
+  <dd>Add time stamps to trace/verbose output.</dd>
+  <dt id="unix-socket"><b>--unix-socket</b>
+    <i>&lt;path&gt;</i></dt>
+  <dd>Connect through this Unix domain socket.</dd>
+  <dt id="T"><b>-T</b>, <b>--upload-file</b>
+    <i>&lt;file&gt;</i></dt>
+  <dd>Transfer local FILE to destination.</dd>
+  <dt id="url"><b>--url</b>
+    <i>&lt;url&gt;</i></dt>
+  <dd>URL to work with.</dd>
+  <dt id="url-query"><b>--url-query</b>
+    <i>&lt;data&gt;</i></dt>
+  <dd>Add a URL query part.</dd>
+  <dt id="B"><b>-B</b>,
+    <b>--use-ascii</b></dt>
+  <dd>Use ASCII/text transfer.</dd>
+  <dt id="u"><b>-u</b>, <b>--user</b>
+    <i>&lt;user:password&gt;</i></dt>
+  <dd>Server user and password.</dd>
+  <dt id="A"><b>-A</b>, <b>--user-agent</b>
+    <i>&lt;name&gt;</i></dt>
+  <dd>Send User-Agent &lt;name&gt; to server.</dd>
+  <dt id="variable"><b>--variable</b>
+    <i>&lt;[%]name=text/@file&gt;</i></dt>
+  <dd>Set variable.</dd>
+  <dt id="v"><b>-v</b>, <b>--verbose</b></dt>
+  <dd>Make the operation more talkative.</dd>
+  <dt id="V"><b>-V</b>, <b>--version</b></dt>
+  <dd>Show version number and quit.</dd>
+  <dt id="w"><b>-w</b>, <b>--write-out</b>
+    <i>&lt;format&gt;</i></dt>
+  <dd>Output FORMAT after completion.</dd>
+</dl>
+<section class="Ss">
+<h3 class="Ss" id="Refused">Refused</h3>
+<p class="Pp">These options are recognised and end the command with exit status
+    2, because ignoring them would do something other than what was asked:
+    <b>--abstract-unix-socket</b>, <b>--alt-svc</b>, <b>--aws-sigv4</b>,
+    <b>--ca-native</b>, <b>--cert-status</b>, <b>--ciphers</b>,
+    <b>--crlfile</b>, <b>--curves</b>, <b>--dns-interface</b>,
+    <b>--dns-ipv4-addr</b>, <b>--dns-ipv6-addr</b>, <b>--dns-servers</b>,
+    <b>--doh-url</b>, <b>--engine</b>, <b>--hsts</b>,
+    <b>--http2-prior-knowledge</b>, <b>--http3-only</b>, <b>--ipfs-gateway</b>,
+    <b>--krb</b>, <b>--libcurl</b>, <b>--negotiate</b>, <b>--ntlm</b>,
+    <b>--ntlm-wb</b>, <b>--pass</b>, <b>--preproxy</b>, <b>--proxy-digest</b>,
+    <b>--proxy-negotiate</b>, <b>--proxy-ntlm</b>, <b>--socks5-gssapi</b>,
+    <b>--tls13-ciphers</b>, <b>--tlsauthtype</b>, <b>--tlspassword</b>,
+    <b>--tlsuser</b>, <b>--xattr</b>.</p>
+<p class="Pp">These options, and uploads with <b>-T</b>, end an <b>ftp://</b>
+    transfer with exit status 4. They have no meaning for other protocols and
+    are ignored there: <b>--append</b>, <b>--ftp-account</b>,
+    <b>--ftp-alternative-to-user</b>, <b>--ftp-method</b>, <b>--ftp-port</b>,
+    <b>--ftp-pret</b>, <b>--ftp-skip-pasv-ip</b>, <b>--ftp-ssl-ccc</b>,
+    <b>--ftp-ssl-ccc-mode</b>, <b>--ftp-ssl-control</b>, <b>--list-only</b>,
+    <b>--quote</b>, <b>--ssl</b>, <b>--ssl-reqd</b>, <b>--use-ascii</b>.</p>
+</section>
+</section>
+<section class="Sh">
+<h2 class="Sh" id="PARALLEL_DOWNLOAD_OPTIONS">Parallel download options</h2>
+<p class="Pp">These exist in <b>hydra</b> only.</p>
+<dl class="Bl-tag">
+  <dt id="connections"><b>--connections</b>
+    <i>&lt;num&gt;</i></dt>
+  <dd>Connections to use for a parallel download.</dd>
+  <dt id="mirrors"><b>--mirrors</b></dt>
+  <dd>Treat all URLs as copies of one object.</dd>
+  <dt id="adaptive"><b>--adaptive</b></dt>
+  <dd>Measure how many connections are useful.</dd>
+  <dt id="polite"><b>--polite</b></dt>
+  <dd>Conservative connection budget.</dd>
+  <dt id="max-total-connections"><b>--max-total-connections</b>
+    <i>&lt;num&gt;</i></dt>
+  <dd>Connection ceiling across all hosts.</dd>
+  <dt id="checksum"><b>--checksum</b>
+    <i>&lt;hash&gt;</i></dt>
+  <dd>Verify the download against this digest.</dd>
+  <dt id="print-checksum"><b>--print-checksum</b></dt>
+  <dd>Print the SHA-256 of the download.</dd>
+  <dt id="report"><b>--report</b></dt>
+  <dd>Print a JSON report of the download.</dd>
+  <dt id="preview"><b>--preview</b></dt>
+  <dd>List what a remote archive contains.</dd>
+  <dt id="no-save"><b>--no-save</b></dt>
+  <dd>Download and measure, write nothing.</dd>
+  <dt id="sort-by-type"><b>--sort-by-type</b></dt>
+  <dd>Sort finished files into type directories.</dd>
+  <dt id="input-file"><b>--input-file</b>
+    <i>&lt;file&gt;</i></dt>
+  <dd>Read URLs from a file, one per line.</dd>
+  <dt id="cookies-from-browser"><b>--cookies-from-browser</b>
+    <i>&lt;browser[:profile]&gt;</i></dt>
+  <dd>Use cookies from an installed browser.</dd>
+  <dt id="emit-manifest"><b>--emit-manifest</b>
+    <i>&lt;file&gt;</i></dt>
+  <dd>Write a chunk-digest manifest.</dd>
+  <dt id="chunk-digests"><b>--chunk-digests</b>
+    <i>&lt;file&gt;</i></dt>
+  <dd>Verify chunks against a manifest.</dd>
+  <dt id="chunk-size"><b>--chunk-size</b>
+    <i>&lt;bytes&gt;</i></dt>
+  <dd>Chunk size for manifests.</dd>
+  <dt id="logfile"><b>--logfile</b>
+    <i>&lt;file&gt;</i></dt>
+  <dd>Write engine messages to a file.</dd>
+  <dt><b>--metalink-file</b> <i>&lt;name&gt;</i></dt>
+  <dd>Pick one file from a metalink document.</dd>
+  <dt><b>--metalink-location</b> <i>&lt;loc[,loc]&gt;</i></dt>
+  <dd>Prefer metalink mirrors in these countries.</dd>
+  <dt><b>--metalink-language</b> <i>&lt;lang&gt;</i></dt>
+  <dd>Pick metalink files in this language.</dd>
+  <dt><b>--metalink-os</b> <i>&lt;os&gt;</i></dt>
+  <dd>Pick metalink files for this system.</dd>
+  <dt><b>--metalink-version</b> <i>&lt;version&gt;</i></dt>
+  <dd>Pick metalink files with this version.</dd>
+  <dt><b>--metalink-preferred-protocol</b> <i>&lt;proto&gt;</i></dt>
+  <dd>Prefer metalink mirrors using this protocol.</dd>
+  <dt><b>--no-follow-metalink</b></dt>
+  <dd>Do not follow a metalink answer.</dd>
+  <dt id="compat"><b>--compat</b>
+    <i>&lt;dialect&gt;</i></dt>
+  <dd>Read the command line as curl or wget.</dd>
+</dl>
+</section>
+<section class="Sh">
+<h2 class="Sh" id="TOOLS">Tools</h2>
+<dl class="Bl-tag">
+  <dt id="hydra"><b>hydra
+    interactive</b></dt>
+  <dd>Full-screen queue. See <b>hydra-interactive</b>(1).</dd>
+  <dt id="hydra~2"><b>hydra
+    checksum</b></dt>
+  <dd>Report the digests a server publishes. See <b>hydra-checksum</b>(1).</dd>
+  <dt id="hydra~3"><b>hydra
+    parity</b></dt>
+  <dd>Write or apply Reed-Solomon parity for a file. See
+    <b>hydra-parity</b>(1).</dd>
+  <dt id="hydra~4"><b>hydra metalink
+    </b>[<b>--json</b>]<b> <i>FILE</i>|<i>URL</i></b></dt>
+  <dd>Report what a Metalink document offers, without fetching it: the files,
+      their sizes and digests, and which mirrors would be used or kept in
+      reserve. <b>--json</b> prints it for another program.</dd>
+  <dt id="hydra~5"><b>hydra
+    formats</b></dt>
+  <dd>List the file formats that <b>--sort-by-type</b> tells apart. See
+      <b>hydra-formats</b>(1).</dd>
+  <dt id="hydra~6"><b>hydra
+    bench</b></dt>
+  <dd>Measurement harnesses. See <b>hydra-bench</b>(1).</dd>
+  <dt id="hydra~7"><b>hydra
+    completions</b>, <b>hydra install-completions</b></dt>
+  <dd>Shell completion. See <b>hydra-completions</b>(1).</dd>
+  <dt id="hydra~8"><b>hydra
+    compat-link</b></dt>
+  <dd>Install <b>wget</b> and <b>curl</b> links to this program, and report
+      whether typing the name reaches it. <b>--dir</b> <i>DIR</i> chooses the
+      folder, by default the one that holds <b>hydra</b>. <b>--name</b>
+      <i>NAME</i> chooses the names and can be repeated; <b>hydra-wget</b> and
+      <b>hydra-curl</b> leave the real programs alone. An existing file is only
+      replaced with <b>--force</b>, and <b>--dry-run</b> shows what would be
+      done.</dd>
+</dl>
+<p class="Pp">A tool name is only read as one when it is the first argument. To
+    fetch from a host of that name, write <b>http://formats/</b>.</p>
+</section>
+<section class="Sh">
+<h2 class="Sh" id="WGET">Wget</h2>
+<p class="Pp">Invoked as <b>wget</b> or <b>hydra-wget</b>, or with <b>--compat
+    wget</b> as the first option, the command line is read as <b>wget</b>(1)
+    instead: the output is named after the URL, and the letters have the meaning
+    <b>wget</b> gives them. Options that need a crawler (<b>-r</b>,
+    <b>--mirror</b>, <b>--accept</b>) are refused with a reason, never
+  ignored.</p>
+</section>
+<section class="Sh">
+<h2 class="Sh" id="METALINK">Metalink</h2>
+<p class="Pp">A Metalink document supplies what a bare URL cannot: every mirror
+    that holds the object, its exact size, and what it must hash to. Both
+    dialects are read &#x2014; Metalink 3.0 (<b>.metalink</b>, what
+    mirrormanager and most distribution redirectors emit) and Metalink 4 /
+    RFC&#x00A0;5854 (<b>.meta4</b>).</p>
+<p class="Pp">Detection is automatic, so <b>--metalink</b> is an override and
+    not a requirement. An argument is treated as a document if its name says so
+    (<b>.meta4</b>, <b>.metalink</b>), if it is a local path whose
+    <i>content</i> says so, or &#x2014; for a remote URL &#x2014; if the server
+    answers with <b>application/metalink4+xml</b> or
+    <b>application/metalink+xml</b>. The last case costs nothing: it is read off
+    the probe the transfer had to make anyway, which is what makes
+    <b>https://mirrors.example/metalink?repo=x</b> work despite having no usable
+    extension.</p>
+<p class="Pp">Three properties follow from a document that a list of URLs cannot
+    provide.</p>
+<ul class="Bl-bullet">
+  <li><b>Mirrors that can be assembled together.</b> Splicing ranges across
+      hosts is otherwise gated on every source agreeing about a strong
+      validator, and independent mirror operators cannot share an <b>ETag</b>;
+      that gate keeps exactly one source out of a nineteen-mirror list. A
+      document states the size and a content digest from <i>outside</i> the
+      mirrors, so agreement is established against the document instead.</li>
+  <li><b>A reserve bench.</b> Politeness authorises a handful of connections and
+      the rest of the list is held back. A mirror that fails or falls silent has
+      its connections re-pointed at a reserve <i>in place</i>, so the socket
+      count stays what politeness allowed and no range is stranded.</li>
+  <li><b>Localised repair.</b> Where the document publishes
+      <b>&lt;pieces&gt;</b>, each chunk is verified as the file lands and a bad
+      one costs a single chunk refetched from a <i>different</i> mirror rather
+      than a whole re-download.</li>
+</ul>
+<p class="Pp">Mirrors on schemes this build cannot fetch (<b>rsync://</b> and
+    friends) are reported and skipped rather than attempted;
+    <b>&lt;metaurl&gt;</b> indirections such as BitTorrent are recorded and not
+    followed; a <b>&lt;signature&gt;</b> is reported as present and explicitly
+    <i>not</i> verified; and a <b>&lt;file name&gt;</b> that would escape the
+    output directory is refused, in the Windows spellings as well as the POSIX
+    ones.</p>
+<p class="Pp">Servers implementing Metalink over HTTP (RFC&#x00A0;6249) need no
+    document: <b>Link: &lt;...&gt;; rel=duplicate</b> headers on an ordinary
+    download become reserves.</p>
+<dl class="Bl-tag">
+  <dt id="metalink"><b>--metalink</b></dt>
+  <dd>Read the given argument as a document. Only needed when neither the name
+      nor the content nor the media type reveals it.</dd>
+  <dt id="metalink-file"><b>--metalink-file</b><i>
+    NAME</i></dt>
+  <dd>Fetch only this entry. Matches the full relative name or the base name.
+      Without it, every entry the document describes is fetched, one after
+      another &#x2014; sequentially, because a mirror list is a list of
+      volunteer machines and opening several files' worth of connections against
+      the same hosts is not this client's decision to make.</dd>
+  <dt id="metalink-location"><b>--metalink-location</b><i>
+    LOC[,LOC...]</i></dt>
+  <dd>Preferred mirror locations, best first, as ISO&#x00A0;3166-1 alpha-2
+      codes. These outrank the publisher's own ordering: the user knows where
+      they are and the publisher does not. Mirrors elsewhere are demoted, never
+      dropped &#x2014; they are still reserves.</dd>
+  <dt id="metalink-language"><b>--metalink-language</b><i>
+    LANG</i></dt>
+  <dd></dd>
+  <dt id="metalink-os"><b>--metalink-os</b><i>
+    OS</i></dt>
+  <dd></dd>
+  <dt id="metalink-version"><b>--metalink-version</b><i>
+    VERSION</i></dt>
+  <dd>Fetch only entries matching these. An entry that states nothing about
+      itself still matches: a document that omits the field is not claiming to
+      be for a different one.</dd>
+  <dt id="metalink-preferred-protocol"><b>--metalink-preferred-protocol</b><i>
+    PROTO</i></dt>
+  <dd>Prefer mirrors on <b>http</b>, <b>https</b>, <b>ftp</b>, or <b>none</b>.
+      By default &#x2014; with no preference stated &#x2014; http(s) mirrors are
+      used first and ftp mirrors wait behind them, whatever the publisher's
+      ranking says: the engine can splice ranges, repair chunks and substitute
+      reserves over HTTP, while an FTP source is a single sequential stream, so
+      an ftp mirror ranked first would turn all of that off. A document whose
+      mirrors are all ftp is fetched over ftp as before. Pass <b>ftp</b> to
+      prefer it, or <b>none</b> to suppress protocol preference entirely (the
+      publisher's ranking then decides across transports).</dd>
+  <dt id="no-follow-metalink"><b>--no-follow-metalink</b></dt>
+  <dd>Save a URL that serves a document instead of reading it. For debugging a
+      redirector.</dd>
+</dl>
+<p class="Pp"><b>hydra metalink FILE|URL</b> reports what a document offers and
+    what hydra would do with it &#x2014; which mirrors are fetchable, which
+    would be seated, which held in reserve, and whether the piece list can drive
+    per-chunk verification &#x2014; without fetching anything. <b>--json</b>
+    emits the same as a document.</p>
+</section>
+<section class="Sh">
+<h2 class="Sh" id="INTEGRITY">Integrity</h2>
+<p class="Pp"><b>--checksum</b> accepts <b>sha256:</b>, <b>sha512:</b>,
+    <b>sha1:</b> or <b>md5:</b> followed by the hexadecimal digest, or a bare
+    digest whose algorithm is told by its length. <b>sha1</b> and <b>md5</b>
+    find transmission faults and stale mirrors; they are no defence against
+    someone who chose the bytes.</p>
+<p class="Pp"><b>--emit-manifest</b> records one digest per chunk, 4 MiB unless
+    <b>--chunk-size</b> says otherwise, so later damage costs one chunk and not
+    the whole object. <b>--chunk-digests</b> checks each chunk as it arrives and
+    fetches a wrong one again.</p>
+</section>
+<section class="Sh">
+<h2 class="Sh" id="PROTOCOLS">Protocols</h2>
+<table class="tbl">
+  <tr>
+    <td><b>Scheme</b></td>
+    <td><b>Ranged</b></td>
+    <td><b>Preempt cost</b></td>
+    <td><b>Validator</b></td>
+  </tr>
+  <tr>
+    <td>http, https</td>
+    <td>yes, client-bounded</td>
+    <td>0 RTT</td>
+    <td>strong ETag</td>
+  </tr>
+  <tr>
+    <td>ftp</td>
+    <td>yes (REST)</td>
+    <td>2 RTT</td>
+    <td>none usable</td>
+  </tr>
+</table>
+<p class="Pp"><b>http</b> and <b>https</b> are the case the scheduler is
+    designed for: shrinking a range costs nothing, so work is reassignable at
+    any moment.</p>
+<p class="Pp"><b>ftp</b> supports ranged reads through <b>REST</b>, but nothing
+    says where a transfer <i>ends</i> &#x2014; <b>RETR</b> runs to end-of-file
+    &#x2014; so shrinking a range means <b>ABOR</b>, draining the reply, and a
+    fresh <b>PASV</b> for the next one: two control round trips where HTTP pays
+    zero. Two consequences, both deliberate. FTP transfers are
+    <b>single-source</b> &#x2014; <b>SIZE</b> plus <b>MDTM</b> cannot prove two
+    mirrors serve identical bytes, and a file spliced from two versions passes
+    every length check while being silently wrong &#x2014; and
+    <b>sequential</b>, since with preemption costing round trips there is
+    nothing to gain from splitting one source. Resume still works, because
+    <b>REST</b> is a ranged read. A server without <b>SIZE</b> and <b>REST</b>
+    (both RFC 3659 extensions, not RFC 959) is refused rather than guessed
+  at.</p>
+<p class="Pp">FTP authentication is part of the URL &#x2014;
+    <b>ftp://</b><i>user</i><b>:</b><i>pass</i><b>@</b><i>host</i><b>/</b><i>path</i>
+    &#x2014; unlike HTTP where it is a header. Credentials are percent-decoded,
+    split on the <i>last</i> `<b>@</b>' so a password may contain one, and kept
+    out of debug output, error messages, and the exchange that <b>-S</b> prints.
+    In an HTTP URL the same form is sent as Basic authentication, and is never
+    part of a request line or a proxy <b>CONNECT</b>.</p>
+<p class="Pp"><b>sftp://</b> and <b>scp://</b> are recognised by name so the
+    refusal can say <i>why</i> rather than &quot;unsupported scheme&quot;. SFTP
+    is the best fit of any protocol for this scheduler and is unbuilt only
+    because it needs an SSH transport; SCP streams a whole file with no offsets,
+    so there are no ranges to schedule and it will not be built.</p>
+</section>
+<section class="Sh">
+<h2 class="Sh" id="REPORT">Report</h2>
+<p class="Pp"><b>--report</b> prints one JSON document on standard output. For
+    one URL it has these fields:</p>
+<p class="Pp"></p>
+<div class="Bd-indent">
+<pre>url               requested URL
+output            path written, or the discard sink
+size              bytes delivered
+elapsed_s         wall time for the whole invocation
+transfer_s        wall time for the byte transfer alone
+setup_s           wall time spent probing beforehand
+throughput_bps    bytes per second
+requests          range requests issued
+connections       connections actually used
+delta_s           scheduler tick
+sha256            digest of what arrived, if computed
+checksum_ok       true/false against --checksum, else null
+resumed_from      bytes already present at start
+ok                whether the transfer succeeded
+note              human note, if any
+format            detected format, e.g. &quot;gzip&quot;
+category          detected category, e.g. &quot;archive&quot;
+format_conflict   payload vs. name vs. Content-Type disagreement</pre>
+</div>
+<p class="Pp">Several URLs are wrapped: <b>files</b> is the array of those
+    objects, <b>count</b> their number and <b>ok</b> whether every one
+    succeeded.</p>
+</section>
+<section class="Sh">
+<h2 class="Sh" id="EXIT_STATUS">Exit status</h2>
+<p class="Pp">The codes are those of <b>curl</b>(1). The common ones:</p>
+<dl class="Bl-tag">
+  <dt><b>0</b></dt>
+  <dd>Everything asked for was transferred, and any checksum matched.</dd>
+  <dt><b>1</b></dt>
+  <dd>The URL uses a protocol that is not supported, or a parallel download
+      failed, a checksum mismatch included.</dd>
+  <dt><b>2</b></dt>
+  <dd>The command line is wrong or asks for something that is refused.</dd>
+  <dt><b>6</b>, <b>7</b></dt>
+  <dd>The host could not be resolved; the connection could not be made.</dd>
+  <dt><b>18</b></dt>
+  <dd>The transfer ended before the announced length.</dd>
+  <dt><b>22</b></dt>
+  <dd>The server answered 400 or above and <b>--fail</b> was given.</dd>
+  <dt><b>23</b></dt>
+  <dd>The output could not be written.</dd>
+  <dt><b>28</b></dt>
+  <dd>A time limit was reached.</dd>
+  <dt><b>47</b></dt>
+  <dd>Too many redirects.</dd>
+  <dt><b>60</b></dt>
+  <dd>The server certificate could not be verified.</dd>
+  <dt><b>130</b></dt>
+  <dd>Interrupted. A parallel download keeps what arrived; run it again with
+      <b>-C -</b> to continue.</dd>
+</dl>
+</section>
+<section class="Sh">
+<h2 class="Sh" id="ENVIRONMENT">Environment</h2>
+<dl class="Bl-tag">
+  <dt id="http_proxy"><b>http_proxy</b>,
+    <b>HTTPS_PROXY</b>, <b>FTP_PROXY</b>, <b>ALL_PROXY</b></dt>
+  <dd>Proxy to use when <b>--proxy</b> is not given. <b>http_proxy</b> is read
+      in lower case only, the others in either.</dd>
+  <dt id="NO_PROXY"><b>NO_PROXY</b></dt>
+  <dd>Hosts, or host suffixes, reached directly; <b>*</b> is every host.</dd>
+  <dt id="CURL_HOME"><b>CURL_HOME</b>,
+    <b>XDG_CONFIG_HOME</b>, <b>HOME</b></dt>
+  <dd>Where <i>.curlrc</i> is looked for.</dd>
+  <dt id="HYDRA_RULES"><b>HYDRA_RULES</b></dt>
+  <dd><b>released</b> selects the scheduling rules of release 1.2; the default
+      is the current set. Meant for measurements.</dd>
+</dl>
+</section>
+<section class="Sh">
+<h2 class="Sh" id="FILES">Files</h2>
+<dl class="Bl-tag">
+  <dt id="output"><i>output</i><b>.hydra</b></dt>
+  <dd>Resume record of an unfinished parallel download: size, validator, the
+      ranges already written and the URL. The validator is compared before a
+      byte is reused, because continuing after the object changed would splice
+      two versions. Removed on success.</dd>
+  <dt><i>~/.curlrc</i></dt>
+  <dd>Default options, in the format of <b>curl</b>(1).</dd>
+  <dt><i>$XDG_STATE_HOME/hydra/queue.json</i></dt>
+  <dd>Queue of <b>hydra-interactive</b>(1).</dd>
+</dl>
+</section>
+<section class="Sh">
+<h2 class="Sh" id="EXAMPLES">Examples</h2>
+<p class="Pp">Save a file under its own name, following redirects:</p>
+<p class="Pp"></p>
+<div class="Bd-indent">
+<pre>hydra -LO https://example.com/big.iso</pre>
+</div>
+<p class="Pp">One object from two mirrors, eight connections in all:</p>
+<p class="Pp"></p>
+<div class="Bd-indent">
+<pre>hydra --mirrors --connections 8 -o out.iso \
+<br/>
+      https://a.example/f https://b.example/f</pre>
+</div>
+<p class="Pp">Continue an interrupted download, at most 2 MB/s:</p>
+<p class="Pp"></p>
+<div class="Bd-indent">
+<pre>hydra -C - --limit-rate 2M -O https://example.com/big.iso</pre>
+</div>
+<p class="Pp">Verify while downloading:</p>
+<p class="Pp"></p>
+<div class="Bd-indent">
+<pre>hydra --checksum sha256:... -O https://example.com/big.iso</pre>
+</div>
+<p class="Pp">Send JSON and show the status:</p>
+<p class="Pp"></p>
+<div class="Bd-indent">
+<pre>hydra --json '{&quot;a&quot;:1}' -w '%{http_code}\n' https://example.com/api</pre>
+</div>
+<p class="Pp">List a remote ZIP archive without downloading it:</p>
+<p class="Pp"></p>
+<div class="Bd-indent">
+<pre>hydra --preview https://example.com/release.zip</pre>
+</div>
+</section>
+<section class="Sh">
+<h2 class="Sh" id="THE_hya_NAME">The hya name</h2>
+<p class="Pp"><b>hya</b> is the same program under a shorter name. Every install
+    channel - the install scripts, Homebrew, the deb, rpm and AUR packages and
+    the macOS package - puts the command on <b>PATH</b> under both spellings, as
+    a symlink where the platform allows one and as a second copy where it does
+    not.</p>
+<p class="Pp">It exists for two reasons. Three letters is less to type for a
+    command run as often as a download; and <b>hydra</b> is also the name of
+    THC-Hydra, the login auditor that Debian, Ubuntu, Kali, Arch and Homebrew
+    all ship, so a machine can carry two unrelated <b>hydra</b> programs and
+    resolve whichever comes first on <b>PATH</b>. <b>hya</b> is unambiguous.</p>
+<p class="Pp">Shell completions are name-bound - a completion script names the
+    command it completes - so the packages install a set for each name. To add
+    the short name's set by hand:</p>
+<p class="Pp"></p>
+<div class="Bd-indent">
+<pre>hydra install-completions --bin-name hya</pre>
+</div>
+</section>
+<section class="Sh">
+<h2 class="Sh" id="SEE_ALSO">See also</h2>
+<p class="Pp"><b>curl</b>(1), <b>wget</b>(1), <b>hydra-interactive</b>(1),
+    <b>hydra-checksum</b>(1), <b>hydra-parity</b>(1), <b>hydra-formats</b>(1),
+    <b>hydra-bench</b>(1), <b>hydra-completions</b>(1)</p>
+</section>
+<section class="Sh">
+<h2 class="Sh" id="BUGS">Bugs</h2>
+<p class="Pp">HTTP/2 and HTTP/3 are not spoken: <b>--http2</b> and
+    <b>--http3</b> are accepted and HTTP/1.1 is used, as <b>curl</b> does when
+    the server offers nothing newer.</p>
+</section>
+<section class="Sh">
+<h2 class="Sh" id="COPYRIGHT">Copyright</h2>
+<p class="Pp">Copyright &#x00A9; 2026 Javad Rajabzadeh.</p>
+<p class="Pp"><b>hydra</b> is free software licensed <b>GPL-3.0-or-later</b>:
+    GNU General Public License version 3 or later
+    &lt;<b>https://gnu.org/licenses/gpl.html</b>&gt;. The option summaries
+    follow those of <b>curl</b>(1), Copyright &#x00A9; Daniel Stenberg and many
+    contributors.</p>
+</section>
+</main></div>
+</div>
+<footer>
+<p>Powered by <a href="https://sensifai.com">Sensifai</a></p>
+<ul>
+<li><a href="manual.html">Manual</a></li>
+<li><a href="https://github.com/Sensifai-BV/hydra/releases">Releases</a></li>
+<li><a href="https://github.com/Sensifai-BV/hydra/issues">Report a bug</a></li>
+<li><a href="https://github.com/Sensifai-BV/hydra/blob/main/LICENSING.md">License</a></li>
+<li><a href="privacy.html">Privacy</a></li>
+</ul>
+</footer>
+</body>
+</html>

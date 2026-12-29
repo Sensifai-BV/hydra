@@ -35,12 +35,12 @@ c_axel(){ run_one $1 axel   "-n 4"     axel -q -n 4 -o $D/f.bin "$URL"; }
 c_a1(){   run_one $1 aria2c "-x 1"     aria2c -q -x1 -s1 --file-allocation=none --allow-overwrite=true -d $D -o f.bin "$URL"; }
 c_a4(){   run_one $1 aria2c "-x 4"     aria2c -q -x4 -s4 --file-allocation=none --allow-overwrite=true -d $D -o f.bin "$URL"; }
 c_a8(){   run_one $1 aria2c "-x 8"     aria2c -q -x8 -s8 --file-allocation=none --allow-overwrite=true -d $D -o f.bin "$URL"; }
-c_h1(){   run_one $1 hydra  "-x 1"     $HY -q -x 1 -O $D/f.bin "$URL"; }
-c_h2(){   run_one $1 hydra  "-x 2"     $HY -q -x 2 -O $D/f.bin "$URL"; }
-c_h4(){   run_one $1 hydra  "-x 4"     $HY -q -x 4 -O $D/f.bin "$URL"; }
-c_h8(){   run_one $1 hydra  "-x 8"     $HY -q -x 8 -O $D/f.bin "$URL"; }
-c_had(){  run_one $1 hydra  "adaptive" $HY -q --adaptive -x 8 -O $D/f.bin "$URL"; }
-c_hdef(){  run_one $1 hydra  "default"  $HY -q -O $D/f.bin "$URL"; }
+c_h1(){   run_one $1 hydra  "-x 1"     $HY -sL --connections 1 -o $D/f.bin "$URL"; }
+c_h2(){   run_one $1 hydra  "-x 2"     $HY -sL --connections 2 -o $D/f.bin "$URL"; }
+c_h4(){   run_one $1 hydra  "-x 4"     $HY -sL --connections 4 -o $D/f.bin "$URL"; }
+c_h8(){   run_one $1 hydra  "-x 8"     $HY -sL --connections 8 -o $D/f.bin "$URL"; }
+c_had(){  run_one $1 hydra  "adaptive" $HY -sL --adaptive --connections 8 -o $D/f.bin "$URL"; }
+c_hdef(){  run_one $1 hydra  "default"  $HY -sL -o $D/f.bin "$URL"; }
 
 fwd(){ c_curl $1; c_wget $1; c_axel $1; c_a1 $1; c_a4 $1; c_a8 $1; c_hdef $1; c_h1 $1; c_h2 $1; c_h4 $1; c_h8 $1; c_had $1; }
 rev(){ c_had $1; c_h8 $1; c_h4 $1; c_h2 $1; c_h1 $1; c_hdef $1; c_a8 $1; c_a4 $1; c_a1 $1; c_axel $1; c_wget $1; c_curl $1; }

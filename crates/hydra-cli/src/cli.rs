@@ -181,34 +181,6 @@ fn parse_seconds(s: &str) -> Result<f64, String> {
     }
 }
 
-/// Container for a downloaded stream.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, clap::ValueEnum)]
-pub enum Container {
-    Mkv,
-    Webm,
-    /// MP4, remuxed through ffmpeg when the segments are MPEG-TS.
-    Mp4,
-    /// The assembled MPEG transport stream, no ffmpeg needed.
-    Ts,
-}
-
-impl Container {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Container::Mp4 => "mp4",
-            Container::Mkv => "mkv",
-            Container::Webm => "webm",
-            Container::Ts => "ts",
-        }
-    }
-}
-
-impl std::fmt::Display for Container {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
 impl Cli {
     /// The `Authorization: Basic` line `--user`/`--password` ask for, if any.
     pub fn basic_auth_header(&self) -> Option<String> {
@@ -428,10 +400,6 @@ pub enum UrlMode {
       Flags hydra cannot honour are REFUSED with a reason, never ignored."
 )]
 pub struct Cli {
-    /// Use a localhost HTTP plugin catalog for isolated debug E2E tests.
-    #[cfg(debug_assertions)]
-    #[arg(long, global = true)]
-    pub debug_plugin_catalog: Option<String>,
     /// URLs to download.
     ///
     /// Several URLs mean several FILES by default (`--mode same|queue`). Pass `--mirrors`
@@ -439,89 +407,14 @@ pub struct Cli {
     /// across them.
     #[arg(value_name = "URL")]
     pub urls: Vec<String>,
-    /// Bypass installed resolver plugins.
-    #[arg(long)]
-    pub no_plugins: bool,
-    /// Use only this installed plugin.
-    #[arg(long, conflicts_with = "no_plugins")]
-    pub plugin: Option<String>,
-    /// Print the resolved track list without downloading.
-    #[arg(long)]
-    pub list_tracks: bool,
-    /// Audio selection: best, none, or a track ID.
-    #[arg(long, default_value = "best")]
-    pub audio: String,
-    /// Download audio only from plugin media plans.
-    #[arg(long)]
-    pub extract_audio: bool,
-    /// Convert extracted audio through ffmpeg.
-    #[arg(long, requires = "extract_audio", value_parser = ["mp3", "m4a", "opus", "flac", "wav"])]
-    pub audio_format: Option<String>,
-    /// Use flags and defaults without interactive plugin track selection.
-    #[arg(long)]
-    pub no_input: bool,
-    /// Subtitle languages to download as sidecars.
-    #[arg(long, value_delimiter = ',')]
-    pub subs: Vec<String>,
-    /// Explicit plugin track IDs.
-    #[arg(long = "track", value_delimiter = ',')]
-    pub tracks: Vec<String>,
-
-    /// Preferred rendition height for an HLS/DASH stream, e.g. `--quality 720`.
-    ///
-    /// The nearest rendition at or below it is used — never a larger one, so
-    /// asking for 720 on a ladder that only has 1080 gives you the smallest
-    /// available rather than a surprise 4K download.
-    #[arg(long = "quality", value_name = "HEIGHT")]
-    pub quality: Option<u32>,
-
-    /// Container for a downloaded stream: `mp4` (default) or `ts`.
-    ///
-    /// MPEG-TS segments become MP4 through ffmpeg when it is installed;
-    /// without it, ask for `ts` and get the assembled transport stream.
-    #[arg(long = "container", value_name = "FMT", default_value_t = Container::Mp4)]
-    pub container: Container,
-
-    /// Report what the server says about a URL, then exit.
-    ///
-    /// For an ordinary object that is its size, type, and modification date;
-    /// for a stream manifest it is the renditions on offer. Nothing is
-    /// downloaded either way.
-    ///
-    /// Kept separate from `--list-streams` because the two differ on what a
-    /// URL that is NOT a manifest means: here it is an ordinary answer,
-    /// there it is a failed premise.
-    #[arg(long = "inspect")]
-    pub inspect: bool,
-
-    /// List the renditions a stream manifest offers, then exit.
-    ///
-    /// A manifest is a few kilobytes, so this is the cheap way to see what a
-    /// `--quality` is choosing between. A URL that turns out not to be a
-    /// manifest is an error, not an invitation to download it.
-    #[arg(long = "list-streams")]
-    pub list_streams: bool,
 
     /// List the files inside a ZIP archive, then exit. Nothing is downloaded.
     ///
     /// ZIP keeps its index at the end of the file, so the listing costs one
-    /// probe and one small ranged GET whatever the archive's size — the
-    /// same peek the GUI's Preview button makes. ZIP only: RAR and 7z lay
+    /// probe and one small ranged GET whatever the archive's size. ZIP only: RAR and 7z lay
     /// their indexes out differently.
     #[arg(long = "preview")]
     pub preview: bool,
-
-    /// Record a LIVE stream for this many seconds, then finish the file.
-    ///
-    /// A live stream has no end of its own, so without this the only way to
-    /// stop is Ctrl-C. Either way the result is a complete, playable file —
-    /// stopping a recording is not an interruption, it is the end of it.
-    #[arg(
-        long = "record-seconds",
-        value_name = "SECONDS",
-        value_parser = clap::value_parser!(u64).range(1..)
-    )]
-    pub record_seconds: Option<u64>,
 
     /// Write output to this file (`-O`).
     #[arg(short = 'O', long = "output", value_name = "FILE")]
@@ -1148,18 +1041,9 @@ pub enum ParityCmd {
 
 #[derive(Subcommand, Debug, Clone)]
 pub enum Command {
-    /// Manage resolver plugins.
-    Plugin {
-        #[command(subcommand)]
-        command: crate::plugins::Command,
-    },
-    /// Full-screen download manager with a queue.
-    ///
-    /// Its options are declared HERE rather than borrowed from the top level: a
-    /// subcommand competing with variadic positional URLs is ambiguous in both
-    /// orders (`hydra interactive --queue-file X` rejects the flag, and
-    /// `hydra --queue-file X URL interactive` swallows the word "interactive" as
-    /// a URL).
+    // Its options are declared here and not borrowed from the top level, where a
+    // subcommand after variadic URLs would be read as one of them.
+    /// Full-screen download queue.
     Interactive {
         /// URLs to enqueue on startup.
         #[arg(value_name = "URL")]
@@ -1178,10 +1062,8 @@ pub enum Command {
 
         /// Work the queue with no screen, one log line per event.
         ///
-        /// This is also how `b` (background) detaches: the UI re-execs itself in this
-        /// mode in a new session, so transfers survive the UI exiting and the terminal
-        /// closing. Without a real process to own them, "background" would just mean
-        /// "stopped", which is what it used to mean.
+        /// The `b` key in the full-screen queue starts this mode in the
+        /// background, so transfers go on after the terminal is closed.
         #[arg(long = "headless")]
         headless: bool,
 
@@ -1259,7 +1141,7 @@ pub enum Command {
 
     /// List the file formats this build recognises, with descriptions.
     ///
-    /// Text by default; `--json` emits the same catalogue for a GUI to render as
+    /// Text by default; `--json` emits the same catalogue for another program to render as
     /// tooltips or a type filter.
     Formats {
         /// Machine-readable output.
@@ -1303,25 +1185,6 @@ pub enum Command {
         /// script because a completion script names the command it serves.
         #[arg(long = "bin-name", value_name = "NAME")]
         bin_name: Option<String>,
-    },
-
-    /// Check whether a newer hydra release is available.
-    ///
-    /// Asks the release API for the latest version and, when it is newer than
-    /// this binary, prints the release notes, the release page, and the direct
-    /// download link for this OS and architecture. It never installs anything:
-    /// the CLI's update story is "here is the link", by design — package
-    /// managers and scripted installs own the actual replacement.
-    Update {
-        /// Machine-readable output.
-        #[arg(long)]
-        json: bool,
-
-        /// Include release candidates: report the newest `-rc` pre-release
-        /// while it is ahead of the latest stable release. Once stable
-        /// catches up, this reports stable again.
-        #[arg(long)]
-        beta: bool,
     },
 
     /// Install the `wget` / `curl` dialect entry points as links to this binary.
@@ -1566,7 +1429,6 @@ mod tests {
             vec!["hydra", "--max-total-connections", "0", "http://x/f"],
             vec!["hydra", "--parallel-max", "0", "http://x/f"],
             vec!["hydra", "--chunk-size", "0", "http://x/f"],
-            vec!["hydra", "--record-seconds", "0", "http://x/f"],
             vec!["hydra", "--tries", "0", "http://x/f"],
             vec!["hydra", "--limit-rate", "0.5", "http://x/f"],
             vec!["hydra", "--limit-rate", "NaN", "http://x/f"],
@@ -1574,7 +1436,6 @@ mod tests {
             vec!["hydra", "--limit-rate", "0", "http://x/f"],
             vec!["hydra", "--timeout", "nope", "http://x/f"],
             vec!["hydra", "--timeout", "-1", "http://x/f"],
-            vec!["hydra", "--container", "invalid", "http://x/f"],
             vec!["hydra", "--max-filesize", "big", "http://x/f"],
             vec!["hydra", "--json", "--stdout", "http://x/f"],
             vec!["hydra", "--password", "pw", "http://x/f"],
@@ -1587,8 +1448,6 @@ mod tests {
         }
         let ok = Cli::try_parse_from(["hydra", "--max-filesize", "10M", "http://x/f"]).unwrap();
         assert_eq!(ok.max_filesize, Some(10 << 20));
-        let ts = Cli::try_parse_from(["hydra", "--container", "ts", "http://x/f"]).unwrap();
-        assert_eq!(ts.container, Container::Ts);
         let ck = Cli::try_parse_from(["hydra", "checksum", "--no-sidecars", "http://x/f"]).unwrap();
         assert!(matches!(
             ck.command,
@@ -1840,7 +1699,7 @@ mod tests {
         let b = Cli::try_parse_from(["hydra", "formats", "--json", "--category", "video"]).unwrap();
         match b.command {
             Some(Command::Formats { json, category, .. }) => {
-                assert!(json, "a GUI needs the machine-readable form");
+                assert!(json, "--json was not parsed");
                 assert_eq!(category.as_deref(), Some("video"));
             }
             _ => panic!("formats --json did not parse"),

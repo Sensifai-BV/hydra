@@ -5,6 +5,76 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [2.0.0] - 2026-12-29
+
+Hydra is now a command-line client and an embeddable engine. The desktop app, the browser extensions and the plugins are no longer part of the project; version 1.2.0 is the last release that contains them.
+
+### Added
+
+- **New Range Scheduler (`hydra-core`, `hydra-net`)**:
+  - Added a scheduler that decides again where a range ends while it is being downloaded, so a connection that becomes free takes over work from a slower one instead of waiting for it. Set `HYDRA_RULES=released` to go back to the rules of 1.2.0.
+- **curl's Command Line (`hydra-cli`)**:
+  - Added curl's options, short letters, URL patterns, config files, `--write-out` variables and exit codes to `hydra`, so scripts written for curl keep working. An option that Hydra cannot honour ends the command with a message and is never ignored.
+  - Added parallel downloads for files of 1 MiB and larger that are saved to disk, without any extra option.
+  - Added `--compat wget` for wget's options.
+- **Manual and Full Option Reference (`hydra-cli`, docs)**:
+  - Added man pages that name every option of `hydra` and its tools, and a website guide that explains every option with an example.
+- **wget Support in the Installer (`install.sh`)**:
+  - Added installation on systems that have wget but not curl.
+
+### Changed
+
+- **Output Follows curl (`hydra-cli`)**:
+  - Changed the default destination: without `-O` or `-o` the response goes to standard output. Use `hydra -LO URL` to save a file under its own name.
+  - Changed short options to curl's meaning, and moved progress and messages to standard error. The number of connections is now `--connections N` instead of `-x N`.
+- **Packages Contain the CLI Only (`packaging`)**:
+  - Changed the package name to `hydra-cli` for the Debian, RPM, Arch and Homebrew packages.
+- **Repository Address (docs)**:
+  - Changed the home of the project to [Sensifai-BV/hydra](https://github.com/Sensifai-BV/hydra).
+
+### Removed
+
+- **Desktop App, Browser Extensions and Updater (`hydra-gui`, `hydra-host`, `hya-updater`)**:
+  - Removed the graphical app, its browser extensions and native host, the self-updater and `hydra update`. Update through your package manager or by running the install script again.
+- **Plugins and Media Streams (`hydra-plugin`, `hydra-stream`)**:
+  - Removed the plugin system with its YouTube and torrent plugins, and HLS and DASH downloads.
+
+### Fixed
+
+- **Downloads Mixed From Different Files (`hydra-net`, `hydra-cli`, `libhydra`)**:
+  - Fixed `--mirrors` joining ranges of different versions of a file: every response is now checked against the size and version of the file, and a mirror that serves another one is dropped.
+  - Fixed a `206` response whose length disagrees with its range being written at the wrong place.
+  - Fixed a missing or shortened partial file being reported as a complete download after resuming.
+  - Fixed `--continue` with `--start-pos` discarding the part of the file that was already there.
+- **Servers That Limit Connections or Ranges (`hydra-net`, `hydra-cli`)**:
+  - Fixed one refused burst of connections at the start holding the whole download at a single connection.
+  - Fixed the first response occupying a connection during a parallel download, which made servers that allow few connections per client refuse the others.
+  - Fixed downloads failing when a server ignores a range request and sends the whole file.
+  - Fixed a short but valid range response delaying the transfer by a full timeout.
+- **Long and Slow Transfers (`hydra-core`, `hydra-net`)**:
+  - Fixed downloads being stopped after 7200 seconds although data was still arriving.
+  - Fixed a connection that settles at a lower steady speed being treated as faulty for the rest of the transfer.
+  - Fixed a changed speed limit taking effect only after the current wait had ended.
+- **Logins and Cookies (`hydra-cli`)**:
+  - Fixed logins and cookies being sent to the mirrors named by a Metalink document. They now go to the host of the document only.
+  - Fixed the cookie file from `-c` being readable by other users of the computer when it was first created.
+  - Fixed session cookies missing from the file from `-c` when parallel-download options were used.
+- **FTP Going Around a Proxy (`hydra-net`, `hydra-cli`, `libhydra`)**:
+  - Fixed `ftp://` downloads connecting directly although a proxy was set. The command now uses a SOCKS proxy for them, and an HTTP proxy, which cannot carry FTP, is an error in the command and in libhydra.
+- **Cancelling a Job Deleted an Existing File (`libhydra`)**:
+  - Fixed `HYDRA_CANCEL_REMOVE_PARTIAL` deleting a file that was already at the output path when the job had not written to it yet, for example while it was waiting in the queue.
+- **Pre-Allocation of Large Files (`hydra-net`, `libhydra`)**:
+  - Fixed file pre-allocation on volumes without sparse files continuing after a cancel, and showed its progress.
+  - Fixed large files being written in full before the download on Windows by marking them sparse.
+- **Refused and Incomplete HTTPS Connections (`hydra-net`)**:
+  - Fixed downloads from servers that refuse a request with `403` because of how it is dressed, and from servers that send an incomplete certificate chain.
+  - Fixed chunked responses with oversized framing data using unlimited memory.
+  - Fixed HTTP dates before 1970 and after the year 9999 being misread. — *contributed by [@kevin9327](https://github.com/kevin9327) ([#430](https://github.com/Sensifai-BV/hydra/pull/430))*
+- **Interactive Queue (`hydra-cli`)**:
+  - Fixed running downloads being lost from the queue when `hydra interactive` was closed.
+
+---
+
 ## [1.2.0] - 2026-10-25
 
 ### Added

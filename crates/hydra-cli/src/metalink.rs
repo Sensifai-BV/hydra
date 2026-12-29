@@ -200,15 +200,19 @@ pub async fn load_url(
     conn: &Arc<hya_net::TlsCapableConnector>,
     url: &str,
     headers: &[String],
+    jar: &hya_net::CookieJar,
     agent: &str,
     max_redirs: u32,
 ) -> Result<Metalink, String> {
     let mut cur = crate::url::Url::parse(url).ok_or_else(|| format!("unparsable URL: {url}"))?;
+    let mut asked: Option<hya_net::Target> = None;
     for _ in 0..=max_redirs {
         let px = crate::url::ProxyPolicy::default().http_route(&cur)?;
-        let t = cur
-            .to_target(px.as_ref().map(|(h, p)| (h.as_str(), *p)))?
-            .with_headers(headers.to_vec(), Some(agent.to_string()));
+        let t = cur.to_target(px.as_ref().map(|(h, p)| (h.as_str(), *p)))?;
+        let first = asked.get_or_insert_with(|| t.clone());
+        let t = t
+            .with_headers_from(first, headers.to_vec(), Some(agent.to_string()))
+            .with_jar(jar, hya_net::cookies::now_secs());
         // A HEAD first, only to learn whether this is a redirect. A GET that
         // lands on a 302 would have to be re-issued anyway, and this way the
         // capped body fetch happens exactly once against the final host.

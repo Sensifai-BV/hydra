@@ -11,16 +11,16 @@ body:
         For large features or anything that changes engine behavior (scheduling, range
         stealing, stall detection, integrity), this issue is exactly the right place to
         start — please discuss the design here **before** writing code, as described in
-        [CONTRIBUTING.md](https://github.com/ja7ad/hydra/blob/main/CONTRIBUTING.md#pull-request-process).
+        [CONTRIBUTING.md](https://github.com/Sensifai-BV/hydra/blob/main/CONTRIBUTING.md#pull-request-process).
 
   - type: checkboxes
     id: preflight
     attributes:
       label: Preflight checklist
       options:
-        - label: I searched [existing issues](https://github.com/ja7ad/hydra/issues?q=is%3Aissue) and this has not been proposed already.
+        - label: I searched [existing issues](https://github.com/Sensifai-BV/hydra/issues?q=is%3Aissue) and this has not been proposed already.
           required: true
-        - label: I checked the [README](https://github.com/ja7ad/hydra/blob/main/README.md) and this is not already supported.
+        - label: I checked the [README](https://github.com/Sensifai-BV/hydra/blob/main/README.md) and this is not already supported.
           required: true
 
   - type: dropdown
@@ -31,14 +31,10 @@ body:
       options:
         - CLI (`hydra`)
         - Interactive TUI (`hydra interactive`)
-        - Desktop GUI (Hydra Download Manager)
         - Engine / scheduling (`hya-core`)
         - Transport / protocols (`hya-net` — HTTP, FTP, proxies, TLS)
         - Embeddable library (`libhydra` / C ABI)
-        - Browser extension (Chrome / Edge / Firefox / Safari)
-        - Native messaging host (`hydra-host`)
-        - Updater
-        - Installer / packaging (install script, Homebrew, PPA, COPR, MSI)
+        - Installer / packaging (install script, Homebrew, PPA, COPR, AUR)
         - Documentation
         - Not sure
     validations:
@@ -60,7 +56,7 @@ body:
     attributes:
       label: Proposed solution
       description: |
-        What should HYDRA do instead? If it's a CLI flag, a GUI control or a C ABI entry
+        What should HYDRA do instead? If it's a CLI flag or a C ABI entry
         point, sketch the shape you have in mind.
       placeholder: |
         e.g. `hydra --mirror-timeout 30s URL` — drop a mirror that hasn't delivered a
@@ -89,8 +85,8 @@ body:
     attributes:
       label: Additional context
       description: |
-        Links to RFCs or protocol specs, prior art in other download managers (aria2,
-        wget2, IDM, …), screenshots or mockups for GUI ideas — anything that helps.
+        Links to RFCs or protocol specs, prior art in other tools (curl, aria2,
+        wget2, …) — anything that helps.
 
   - type: checkboxes
     id: compat

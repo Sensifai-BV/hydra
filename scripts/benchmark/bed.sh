@@ -14,7 +14,7 @@ echo "== rep $rep =="
 m "curl"        curl -s -o $D/f.bin $U
 m "wget"        wget -q -O $D/f.bin $U
 for n in 1 2 4 8; do m "aria2c -x$n" aria2c -q -x$n -s$n --file-allocation=none --allow-overwrite=true -d $D -o f.bin $U; done
-for n in 1 2 4 8; do m "hydra -x$n"  $HY -q -x $n -O $D/f.bin $U; done
-m "hydra default" $HY -q -O $D/f.bin $U; m "hydra adaptive" $HY -q --adaptive -x 8 -O $D/f.bin $U
+for n in 1 2 4 8; do m "hydra -x$n"  $HY -sL --connections $n -o $D/f.bin $U; done
+m "hydra default" $HY -sL -o $D/f.bin $U; m "hydra adaptive" $HY -sL --adaptive --connections 8 -o $D/f.bin $U
 done
 rm -rf $D

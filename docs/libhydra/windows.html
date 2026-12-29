@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Windows: libhydra | Hydra</title>
+<meta name="description" content="Link libhydra on Windows with MSVC.">
+<link rel="canonical" href="https://hydra.sensifai.com/libhydra/windows.html">
+<meta property="og:title" content="Windows: libhydra">
+<meta property="og:description" content="Link libhydra on Windows with MSVC.">
+<meta property="og:url" content="https://hydra.sensifai.com/libhydra/windows.html">
+<meta property="og:image" content="https://hydra.sensifai.com/logo.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Hydra">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101211">
+<link rel="icon" type="image/png" href="../logo-64.png">
+<script>try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header>
+<a class="brand" href=".././"><img src="../logo-64.png" alt="" width="28" height="28">Hydra</a>
+<nav aria-label="Main"><a href="../install.html">Install</a><a href="../features.html">Features</a><a href="../cli.html">CLI</a><a href="../libhydra/" aria-current="page">libhydra</a><a class="github" href="https://github.com/Sensifai-BV/hydra">GitHub<span class="stars" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .9l2.2 4.5 4.9.7-3.5 3.5.8 4.9L8 12.2l-4.4 2.3.8-4.9L.9 6.1l4.9-.7z"/></svg><b></b></span></a><button class="theme" type="button" aria-label="Dark theme"><svg viewBox="0 0 24 24" aria-hidden="true"><mask id="crescent"><rect width="24" height="24" fill="#fff" stroke="none"/><circle class="shade" cx="17" cy="7" r="7" fill="#000"/></mask><circle class="disc" cx="12" cy="12" r="5" mask="url(#crescent)"/><path class="rays" d="M12 1.5v2M12 20.5v2M1.5 12h2M20.5 12h2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M4.6 19.4L6 18M18 6l1.4-1.4"/></svg></button></nav>
+</header>
+<div id="content">
+<div class="doc"><nav class="side" aria-label="Contents"><p>Guides</p><ul><li><a href="index.html">Getting started</a></li><li><a href="usage.html">Using the engine</a></li><li><a href="recipes.html">Recipes</a></li><li><a href="reference.html">Reference</a></li><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="bindings.html">Language bindings</a></li><li><a href="abi.html">ABI specification</a></li><li><a href="linux.html">Linux</a></li><li><a href="macos.html">macOS</a></li><li><a href="windows.html" aria-current="page">Windows</a></li><li><a href="android.html">Android</a></li><li><a href="ios.html">iOS</a></li><li><a href="other-platforms.html">Other platforms</a></li></ul><p>On this page</p><ul><li><a href="#which-archive">Which archive</a></li>
+<li><a href="#the-c-runtime">The C runtime</a></li>
+<li><a href="#paths">Paths</a></li>
+<li><a href="#certificates">Certificates</a></li>
+<li><a href="#ctrl-c">Ctrl-C</a></li>
+<li><a href="#slow-writes">Slow writes</a></li></ul></nav><main><h1 id="libhydra-on-windows">libhydra on Windows</h1>
+<h2 id="which-archive">Which archive</h2>
+<table>
+<thead>
+<tr>
+<th>Archive</th>
+<th>Use it for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>libhydra-&lt;v&gt;-x86_64-pc-windows-msvc.zip</code></td>
+<td>64-bit Intel and AMD</td>
+</tr>
+<tr>
+<td><code>libhydra-&lt;v&gt;-aarch64-pc-windows-msvc.zip</code></td>
+<td>Windows on ARM</td>
+</tr>
+</tbody>
+</table>
+<p>They work with MSVC and clang-cl. They do not work with MinGW. For MinGW, <a href="other-platforms.html">build from source</a> with <code>--target x86_64-pc-windows-gnu</code>.</p>
+<p>The files in <code>lib/</code>:</p>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>hydra.lib</code></td>
+<td>The static library. Your program needs no other file.</td>
+</tr>
+<tr>
+<td><code>hydra.dll</code></td>
+<td>The shared library.</td>
+</tr>
+<tr>
+<td><code>hydra.dll.lib</code></td>
+<td>The import library. Link it when you use <code>hydra.dll</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>When you use the DLL, define <code>HYDRA_USE_SHARED</code> before the include. Do not define it for the static library:</p>
+<pre class="sourceCode c"><code class="sourceCode c"><span class="pp">#define HYDRA_USE_SHARED</span>
+<span class="pp">#include </span><span class="im">&quot;hydra.h&quot;</span></code></pre>
+<h2 id="the-c-runtime">The C runtime</h2>
+<p>The library is built with the <strong>static</strong> C runtime, <code>/MT</code>. It then needs no Visual C++ Redistributable. Your program must use <code>/MT</code> too when it links <code>hydra.lib</code>:</p>
+<pre class="sourceCode bat"><code class="sourceCode dosbat">cl <span class="at">/nologo</span> <span class="at">/MT</span> <span class="at">/std:</span>c11 <span class="at">/I</span> include myapp.c lib\hydra.lib <span class="sc">^</span>
+   ws2_32.lib userenv.lib ntdll.lib advapi32.lib bcrypt.lib kernel32.lib</code></pre>
+<p><code>native-static-libs.txt</code> has the exact list for your archive.</p>
+<p>With CMake, and the archive unpacked as <code>libhydra\</code>:</p>
+<pre class="sourceCode cmake"><code class="sourceCode cmake"><span class="kw">cmake_minimum_required</span>(<span class="ot">VERSION</span> <span class="dt">3.16</span>)
+<span class="kw">project</span>(myapp <span class="ot">C</span>)
+<span class="kw">set</span>(<span class="dv">CMAKE_MSVC_RUNTIME_LIBRARY</span> <span class="st">&quot;MultiThreaded&quot;</span>)   <span class="co"># /MT, not /MD</span>
+
+<span class="kw">add_library</span>(<span class="bn">hydra</span> <span class="ot">STATIC</span> <span class="ot">IMPORTED</span>)
+<span class="kw">set_target_properties</span>(<span class="bn">hydra</span> <span class="ot">PROPERTIES</span>
+    <span class="ot">IMPORTED_LOCATION</span> <span class="st">&quot;</span><span class="dv">${CMAKE_SOURCE_DIR}</span><span class="st">/libhydra/lib/hydra.lib&quot;</span>
+    <span class="ot">INTERFACE_INCLUDE_DIRECTORIES</span> <span class="st">&quot;</span><span class="dv">${CMAKE_SOURCE_DIR}</span><span class="st">/libhydra/include&quot;</span>)
+
+<span class="kw">add_executable</span>(<span class="bn">myapp</span> main.c)
+<span class="kw">target_link_libraries</span>(<span class="bn">myapp</span> <span class="ot">PRIVATE</span> hydra ws2_32 userenv ntdll advapi32 bcrypt)</code></pre>
+<p>If your program must use <code>/MD</code>, link the DLL, or build the library to match:</p>
+<pre class="sourceCode bat"><code class="sourceCode dosbat"><span class="bu">set</span> <span class="va">RUSTFLAGS</span>=-C target-feature=-crt-static
+bash scripts<span class="at">/build-ffi</span>.sh -<span class="at">-target</span> x86_64<span class="at">-pc-windows-msvc</span></code></pre>
+<h2 id="paths">Paths</h2>
+<p><code>output_path</code> and <code>state_path</code> are UTF-8, not the system code page. Convert a <code>wchar_t</code> path with <code>WideCharToMultiByte(CP_UTF8, ...)</code>.</p>
+<ul>
+<li><strong>Long paths:</strong> a path over 260 characters needs long path support in Windows <em>and</em> <code>longPathAware</code> in the manifest of your program. Otherwise the job fails, usually with <code>HYDRA_ERR_NOT_FOUND</code> and <code>os_error</code> 3.</li>
+<li><strong>Reserved names:</strong> <code>CON</code>, <code>NUL</code>, <code>COM1</code>, <code>LPT1</code> and similar are not usable as file names. Hydra does not change a name, so check one that comes from a server.</li>
+</ul>
+<h2 id="certificates">Certificates</h2>
+<p>Hydra has its own copy of the Mozilla certificate list. It does not use the Windows certificate store, so a company certificate from a group policy is not trusted.</p>
+<h2 id="ctrl-c">Ctrl-C</h2>
+<p>Hydra installs no signal handler. In your <code>SetConsoleCtrlHandler</code> function, set a flag and call <code>hydra_event_wake</code>. Then call <code>hydra_engine_shutdown</code> in your main code. It pauses the jobs and saves the state if you set <code>state_path</code>. The <a href="usage.html#a-complete-client">client in the guide</a> has the other half: it restores the jobs in the next run.</p>
+<h2 id="slow-writes">Slow writes</h2>
+<p>An antivirus program that scans the growing file can make the download slow. Download to a folder that is not scanned, and move the file after <code>HYDRA_EVENT_COMPLETED</code>.</p>
+</main></div>
+</div>
+<footer>
+<p>Powered by <a href="https://sensifai.com">Sensifai</a></p>
+<ul>
+<li><a href="../manual.html">Manual</a></li>
+<li><a href="https://github.com/Sensifai-BV/hydra/releases">Releases</a></li>
+<li><a href="https://github.com/Sensifai-BV/hydra/issues">Report a bug</a></li>
+<li><a href="https://github.com/Sensifai-BV/hydra/blob/main/LICENSING.md">License</a></li>
+<li><a href="../privacy.html">Privacy</a></li>
+</ul>
+</footer>
+</body>
+</html>

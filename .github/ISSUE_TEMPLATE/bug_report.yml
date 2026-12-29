@@ -9,14 +9,14 @@ body:
         Thanks for taking the time to file a bug report.
 
         **Please do not report security vulnerabilities here.** Use a private
-        [security advisory](https://github.com/ja7ad/hydra/security/advisories/new) instead.
+        [security advisory](https://github.com/Sensifai-BV/hydra/security/advisories/new) instead.
 
   - type: checkboxes
     id: preflight
     attributes:
       label: Preflight checklist
       options:
-        - label: I searched [existing issues](https://github.com/ja7ad/hydra/issues?q=is%3Aissue) and this is not a duplicate.
+        - label: I searched [existing issues](https://github.com/Sensifai-BV/hydra/issues?q=is%3Aissue) and this is not a duplicate.
           required: true
         - label: I reproduced this on the latest HYDRA release (or the current `main`).
           required: true
@@ -31,14 +31,10 @@ body:
       options:
         - CLI (`hydra`)
         - Interactive TUI (`hydra interactive`)
-        - Desktop GUI (Hydra Download Manager)
         - Engine / scheduling (`hya-core`)
         - Transport / protocols (`hya-net` — HTTP, FTP, proxies, TLS)
         - Embeddable library (`libhydra` / C ABI)
-        - Browser extension (Chrome / Edge / Firefox / Safari)
-        - Native messaging host (`hydra-host`)
-        - Updater
-        - Installer / packaging (install script, Homebrew, PPA, COPR, MSI)
+        - Installer / packaging (install script, Homebrew, PPA, COPR, AUR)
         - Documentation
         - Not sure
     validations:
@@ -48,7 +44,7 @@ body:
     id: version
     attributes:
       label: HYDRA version
-      description: Output of `hydra --version`, or the version shown in the GUI's About / Settings screen.
+      description: Output of `hydra --version`.
       placeholder: "hydra 0.3.10"
     validations:
       required: true
@@ -82,13 +78,13 @@ body:
     attributes:
       label: How did you install HYDRA?
       options:
-        - Homebrew (formula or cask)
+        - Homebrew
         - Ubuntu PPA (`ppa:sonycore/hydra`)
         - Fedora COPR
+        - Arch Linux AUR
         - Install script (`install.sh` / `install.ps1`)
         - Prebuilt archive from GitHub Releases
         - Built from source (`cargo build` / `make`)
-        - Browser extension store
         - Other / not sure
     validations:
       required: true
@@ -113,7 +109,7 @@ body:
     attributes:
       label: Steps to reproduce
       description: |
-        Give the exact command line or the sequence of UI actions. **Redact URLs, tokens
+        Give the exact command line. **Redact URLs, tokens
         and credentials** as needed — but keep the shape of the URL (scheme, whether it
         is a mirror set, whether it goes through a proxy), since that is usually the part
         that matters.
@@ -130,7 +126,7 @@ body:
       label: Logs / terminal output
       description: |
         Paste the relevant output. It is automatically formatted as code, no backticks needed.
-        Logs live in `~/.config/hydra` on Linux/macOS and `%APPDATA%\hydra` on Windows.
+        Add `-v` to the command for the request and response headers.
       render: text
 
   - type: textarea
@@ -141,7 +137,7 @@ body:
       value: |
         - Protocol (HTTP, HTTPS, FTP):
         - Server supports range requests (`Accept-Ranges: bytes`):
-        - Number of connections (`-n`) and mirror sources:
+        - Number of connections (`--connections`) and mirror sources:
         - Proxy in the path (HTTP CONNECT, SOCKS4/4a/5), if any:
         - File size and destination filesystem (e.g. 4 GiB onto exFAT):
 
