@@ -2,9 +2,6 @@
 title: Hydra: high-performance multi-source download engine
 description: Hydra is a fast, resilient, multi-source file retriever and download engine. A high-performance alternative to aria2, axel, wget and curl, with an embeddable library.
 ---
-<canvas id="hydra" aria-hidden="true"></canvas>
-<script src="assets/hydra.js" defer></script>
-
 <div class="hero">
 
 # No range is final.<br>No connection waits.

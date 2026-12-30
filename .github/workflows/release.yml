@@ -128,14 +128,6 @@ jobs:
             arch: arm64
             runner: ubuntu-22.04-arm
             target: aarch64-unknown-linux-musl
-          - os: macos
-            arch: amd64
-            runner: macos-latest
-            target: x86_64-apple-darwin
-          - os: macos
-            arch: arm64
-            runner: macos-latest
-            target: aarch64-apple-darwin
           - os: windows
             arch: amd64
             runner: windows-latest
@@ -209,17 +201,8 @@ jobs:
           fi
           ls -lh dist/
 
-      # The packaging scripts read CARGO_BUILD_TARGET to find the binary under
+      # The packaging script reads CARGO_BUILD_TARGET to find the binary under
       # target/<triple>/release.
-      - name: Build PKG (macOS)
-        if: matrix.os == 'macos'
-        env:
-          CARGO_BUILD_TARGET: ${{ matrix.target }}
-        run: |
-          set -euo pipefail
-          scripts/package-macos-pkg.sh --no-build
-          cp target/dist/*.pkg dist/
-
       - name: Build deb and rpm packages (Linux)
         if: matrix.os == 'linux' && needs.verify-version.outputs.prerelease == 'false'
         env:
@@ -233,6 +216,55 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: hydra-${{ env.PLATFORM }}
+          path: dist/*
+          if-no-files-found: error
+
+  # Both architectures in one job. GitHub cancels a job that gets no macOS
+  # runner within 15 minutes, and a release that asked for six at once kept
+  # losing some of them.
+  build-macos:
+    name: Build macos (amd64, arm64)
+    needs: [verify-version]
+    runs-on: macos-latest
+    env:
+      VERSION: ${{ needs.verify-version.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Set up Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: macos
+
+      - name: Build and package
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          for pair in aarch64-apple-darwin:arm64 x86_64-apple-darwin:amd64; do
+            TARGET="${pair%:*}"
+            NAME="hydra-cli-${VERSION}-macos-${pair#*:}"
+            cargo build --release --locked --target "$TARGET" -p hya-cli
+            # install.sh puts man/ under <prefix>/share/man/man1.
+            mkdir -p "stage/${NAME}/man"
+            cp "target/${TARGET}/release/hydra" LICENSE LICENSING.md \
+              THIRD-PARTY-NOTICES.md README.md "stage/${NAME}/"
+            cp docs/man/*.1 "stage/${NAME}/man/"
+            tar -czf "dist/${NAME}.tar.gz" -C stage "${NAME}"
+            CARGO_BUILD_TARGET="$TARGET" scripts/package-macos-pkg.sh --no-build
+          done
+          cp "target/dist/hydra-cli-${VERSION}-macos-"*.pkg dist/
+          ls -lh dist/
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: hydra-macos
           path: dist/*
           if-no-files-found: error
 
@@ -315,11 +347,6 @@ jobs:
             runner: ubuntu-24.04-arm
             apt: musl-tools
             env_cc: musl-gcc
-          # ---- macOS ---------------------------------------------------------
-          - target: aarch64-apple-darwin
-            runner: macos-latest
-          - target: x86_64-apple-darwin
-            runner: macos-latest
           # ---- Windows, MSVC ABI ---------------------------------------------
           - target: x86_64-pc-windows-msvc
             runner: windows-latest
@@ -444,7 +471,7 @@ jobs:
           if-no-files-found: error
 
   build-ffi-apple:
-    name: libhydra Apple (XCFramework)
+    name: libhydra Apple (macOS, XCFramework)
     needs: [verify-version, ffi-header]
     runs-on: macos-latest
     steps:
@@ -461,6 +488,16 @@ jobs:
         with:
           key: ffi-apple
 
+      - name: Build and package libhydra for macOS
+        run: |
+          set -euo pipefail
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            scripts/build-ffi.sh --target "$target" --out dist
+          done
+
+      - name: ABI conformance test
+        run: scripts/ffi-c-example.sh
+
       # Hydra.xcframework carries iOS device, iOS simulator and macOS slices.
       # One artifact, because iOS-device arm64 and iOS-simulator arm64 are the
       # same architecture for different platforms and `lipo` cannot hold both.
@@ -471,7 +508,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: libhydra-apple
-          path: dist/*.zip
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
           if-no-files-found: error
 
   # Skipped on every tag push: `inputs` exists only for workflow_dispatch, so
@@ -534,18 +573,24 @@ jobs:
         verify-version,
         verify-packaging,
         build,
+        build-macos,
         build-ffi,
         build-ffi-android,
         build-ffi-apple,
       ]
-    # verify-packaging is skipped for a pre-release, and the default
-    # "every need succeeded" rule would take this job down with them. Require
-    # that nothing *failed* instead, so a pre-release still publishes what it
-    # did build while a real failure anywhere still blocks the release.
+    # Each build must say "success". Looking for "failure" or "cancelled"
+    # instead let v2.0.0 out without its macOS files: a job that never got a
+    # runner reports neither. verify-packaging is skipped for a pre-release.
     if: >-
       !cancelled() && github.ref_type == 'tag'
-      && !contains(needs.*.result, 'failure')
-      && !contains(needs.*.result, 'cancelled')
+      && needs.verify-version.result == 'success'
+      && (needs.verify-packaging.result == 'success'
+          || needs.verify-version.outputs.prerelease == 'true')
+      && needs.build.result == 'success'
+      && needs.build-macos.result == 'success'
+      && needs.build-ffi.result == 'success'
+      && needs.build-ffi-android.result == 'success'
+      && needs.build-ffi-apple.result == 'success'
     permissions:
       contents: write
     steps:
@@ -558,6 +603,12 @@ jobs:
           pattern: '{hydra-*,libhydra-*}'
           path: dist
           merge-multiple: true
+
+      - name: Check that every release file was built
+        run: |
+          scripts/check-release-files.sh dist \
+            "${{ needs.verify-version.outputs.version }}" \
+            "${{ needs.verify-version.outputs.prerelease }}"
 
       - name: Generate checksums
         run: |

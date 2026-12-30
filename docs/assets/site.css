@@ -130,12 +130,6 @@ footer ul a { color: var(--soft); }
 @media (max-width: 34rem) { .features section > div { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
-#hydra {
-  position: absolute; inset: 0 0 auto; width: 100%; max-width: none !important; z-index: -1; pointer-events: none; opacity: 0.3;
-  mask: radial-gradient(ellipse 37rem 21rem at 50% 54%, rgb(0 0 0 / 0.16) 55%, #000 100%), linear-gradient(#000 78%, transparent);
-  mask-composite: intersect;
-}
-
 .stars { display: inline-flex; align-items: center; gap: 0.25rem; margin-left: 0.45rem; padding: 0 0.5rem; border: 1px solid var(--line); border-radius: 99px; font-size: 0.82rem; line-height: 1.5; }
 .stars[hidden] { display: none; }
 .stars b { font-weight: 600; font-variant-numeric: tabular-nums; }

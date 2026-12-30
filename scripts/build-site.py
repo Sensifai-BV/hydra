@@ -223,7 +223,7 @@ def build():
         "<h1>hydra(1)</h1>" + manual(),
     ))
     (OUT / "assets").mkdir(exist_ok=True)
-    for asset in ("site.css", "site.js", "hydra.js"):
+    for asset in ("site.css", "site.js"):
         (OUT / "assets" / asset).write_text((SITE / asset).read_text())
     today = datetime.date.today().isoformat()
     entries = "".join(f"  <url><loc>{u}</loc><lastmod>{today}</lastmod></url>\n" for u in sorted(urls))
